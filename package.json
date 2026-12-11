@@ -1,0 +1,58 @@
+{
+  "name": "dominion-of-the-edge",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "A simultaneous-orders space strategy game for learning the Cloudflare developer platform.",
+  "author": "damonll",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/damonll/dominionoftheedge.git"
+  },
+  "homepage": "https://dominionoftheedge.dev",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "npm run build && vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b",
+    "check:public": "node scripts/check-public.mjs",
+    "check:public:history": "node scripts/check-public.mjs --history",
+    "cf-typegen": "wrangler types",
+    "art": "node scripts/build-art.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "maps:check": "vitest run tools/test/maps.test.ts",
+    "maps:publish:local": "npm run maps:check && wrangler kv key put map:the-rim --path maps/the-rim.json --binding CONTENT --local",
+    "maps:publish": "npm run maps:check && wrangler kv key put map:the-rim --path maps/the-rim.json --binding CONTENT --remote"
+  },
+  "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/michroma": "^5.3.0",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261123.1": true,
+    "workerd@1.20261129.1": true
+  }
+}

@@ -1,0 +1,110 @@
+# Dominion of the Edge
+
+> **Unofficial.** An independent project by damonll, made to make learning the Cloudflare platform a little more fun. It isn't affiliated with or endorsed by Cloudflare, Inc.
+
+A space strategy game for learning the Cloudflare developer platform. Two to four commanders give secret orders at the same time, every order resolves at once, and the game shows you which part of Cloudflare handled each step. The rules are a simplified version of the board game Diplomacy.
+
+Play it at [dominionoftheedge.dev](https://dominionoftheedge.dev). The source is at [github.com/damonll/dominionoftheedge](https://github.com/damonll/dominionoftheedge).
+
+The project is written in chapters, and each one adds services to the same game. Chapter 2, players and match history with D1, Workers KV and Turnstile, is playable now. Start with the [field manual](docs/README.md). Finished chapters are tagged in git, starting with `chapter-2`.
+
+## Run it locally
+
+You need Node.js 22.13 or later. You don't need a Cloudflare account: the database, the key-value store and the Durable Objects all run on your machine.
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars   # Turnstile test keys, so sign-up works locally
+npm run db:migrate:local         # create the tables in the local D1 database
+npm run maps:publish:local       # put the map in local Workers KV
+npm run dev
+```
+
+Open the URL Vite prints, usually <http://localhost:5173>. The Cloudflare Vite plugin runs the Worker inside workerd, the same open-source runtime Cloudflare uses in production, so the API behaves locally the way it does when deployed.
+
+Copying `.dev.vars` and publishing the map are optional. Without `.dev.vars`, sign-up is turned off but guests can still play. Without a published map, the Worker falls back to the copy bundled with it. The migration isn't optional: without the tables, sign-up and the leaderboard fail.
+
+## Deploy your own copy
+
+Everything the game uses so far is available on the Workers Free plan.
+
+1. Log in with `npx wrangler login`.
+2. Optional: copy `.env.example` to `.env`. Set `CLOUDFLARE_ACCOUNT_ID` so Wrangler never asks which account to use, and `DOE_CUSTOM_DOMAINS` if you want the game on your own domain. Without custom domains it's served on your `workers.dev` subdomain.
+3. In the Cloudflare dashboard, go to **Turnstile** and add a widget in Managed mode. Add the hostname the game will be served on, such as `dominion-of-the-edge.<your-subdomain>.workers.dev` or your custom domains.
+4. Copy `.secrets.example` to `.secrets` and paste in the widget's site key and secret key.
+5. Deploy for the first time with the secrets:
+
+   ```sh
+   npm run build
+   npx wrangler deploy --secrets-file .secrets
+   ```
+
+   Wrangler creates the D1 database and the KV namespace in your account, because `wrangler.jsonc` names them without IDs. If it asks whether to connect an existing KV namespace or create one, choose to create one. It may offer to write the new IDs into `wrangler.jsonc`. You can keep or discard that change, since later deploys find the same resources either way. Once the deploy succeeds you can delete `.secrets`, because the keys now live on the Worker.
+6. Create the tables and publish the map:
+
+   ```sh
+   npm run db:migrate
+   npm run maps:publish
+   ```
+
+7. From then on, deploy with `npm run deploy`.
+
+To see the logs, open your Worker in the dashboard and go to **Observability**, or stream them with `npx wrangler tail`.
+
+## Where settings and secrets live
+
+None of these are committed, so the repo works for any account.
+
+| Setting | Where it lives |
+|---|---|
+| Turnstile test keys for local dev | `.dev.vars`, copied from `.dev.vars.example` |
+| Account ID and custom domains | `.env`, copied from `.env.example` |
+| Turnstile site key and secret key | Secrets on your Worker. The first deploy uploads them from `.secrets`. Change one later with `npx wrangler secret put TURNSTILE_SECRET_KEY`. |
+| D1 database and KV namespace IDs | Your Cloudflare account. Wrangler looks them up on every deploy. |
+
+`wrangler.jsonc` lists the two Turnstile secrets under `secrets.required`, so `wrangler deploy` refuses to ship a Worker that's missing either one.
+
+Before you commit, run `npm run check:public`. It scans every file that would be committed for API tokens, private keys, Turnstile keys, account and resource IDs in the Wrangler config, and home-directory paths. To check for your own values too, such as your account ID or email address, list them one per line in `.public-denylist`, which is gitignored. `npm run check:public:history` runs the same checks over every commit.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the dev server with the Worker running in workerd. |
+| `npm test` | Run the rules engine, match rules, SQL, map and code excerpt tests with Vitest. |
+| `npm run typecheck` | Type-check the browser, Worker and engine code. |
+| `npm run build` | Build the app and the Worker into `dist/`. |
+| `npm run deploy` | Build, then deploy with Wrangler. See [Deploy your own copy](#deploy-your-own-copy) first. |
+| `npm run db:migrate:local`, `npm run db:migrate` | Apply the SQL files in `migrations/` to the local or the deployed D1 database. |
+| `npm run maps:check` | Validate the maps in `maps/`. |
+| `npm run maps:publish:local`, `npm run maps:publish` | Validate the map, then write it to local or deployed Workers KV. The game picks it up within about a minute, with no deploy. |
+| `npm run check:public` | Check that nothing private is about to be committed. |
+| `npm run art` | Convert the images in `art/raw/` into the WebP files the game uses. |
+| `npm run cf-typegen` | Regenerate the `Env` types from `wrangler.jsonc`. |
+| `node scripts/smoke-match.mjs <url>` | Check a running copy end to end: create a match, join it, connect two WebSockets and resolve a round. |
+| `node scripts/smoke-players.mjs <url>` | Check sign-up, sessions, the leaderboard and match history. Against a deployed copy it only runs the checks that don't create players. |
+| `node scripts/ws.mjs <url> <code> <token> '<json>'` | Send messages over a match's WebSocket and print the replies. Used in the exercises for [Chapter 1](docs/01-online-matches.md#exercise-try-the-chapter-0-cheat-again) and [Chapter 2](docs/02-players-and-data.md#exercise-follow-your-data). |
+
+## How the code is laid out
+
+| Path | What's in it |
+|---|---|
+| `engine/` | The rules, in plain TypeScript with no browser or Cloudflare code. Both the browser and the Worker import it. |
+| `worker/` | The Worker, a Hono API with zod validation and a per-request trace, and the `Match` Durable Object in `worker/match.ts`. The match rules are in `worker/match-logic.ts`, and players, history and maps have a file each. |
+| `shared/` | Types shared by the Worker and the browser. |
+| `src/` | The React app. Lesson text is in `src/lessons.ts`, the chapter briefings are in `src/chapters.ts`, and the WebSocket client is `src/match-client.ts`. |
+| `maps/` | Map files. They're bundled with the Worker as a fallback and published to Workers KV. |
+| `migrations/` | The D1 schema, as numbered SQL files. |
+| `tools/` | Build-time code. `tools/snippets.ts` pulls the code excerpts shown in the Signal log out of the source files, from `#region snippet:` markers. |
+| `art/` | Image prompts, the generation log and the raw images (not committed). |
+| `scripts/` | Art generation and conversion, the smoke tests, `ws.mjs` and `check-public.mjs`. |
+| `docs/` | The chapter guides, the rules and the accessibility notes. |
+| `wrangler.jsonc` | The Cloudflare configuration, with no account-specific values in it. |
+
+## Accessibility
+
+Colour is never the only signal in the game. Factions have their own shapes, outcomes have icons and line styles, and the default palette stays distinguishable under the common types of colour blindness. Details are in [docs/accessibility.md](docs/accessibility.md).
+
+## License and trademarks
+
+The code is released under the [MIT License](LICENSE). The license doesn't grant any rights to Cloudflare's trademarks. Cloudflare and the names of Cloudflare products are trademarks of Cloudflare, Inc. The game uses product names to say what runs where, and it doesn't use any Cloudflare logos.

@@ -1,0 +1,39 @@
+// Request validation. Anything arriving over the network is untrusted, so
+// the Worker checks its shape with zod before the engine sees it.
+
+import { z } from "zod";
+import { FACTION_IDS, type FactionId } from "../engine";
+
+const id = z.string().min(1).max(40);
+const factionId = z.enum(FACTION_IDS as [FactionId, ...FactionId[]]);
+
+export const orderSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("hold"), fleet: id }),
+  z.object({ type: z.literal("move"), fleet: id, to: id }),
+  z.object({ type: z.literal("support"), fleet: id, target: id, to: id.optional() }),
+]);
+
+const submissionsSchema = z.partialRecord(factionId, z.array(orderSchema).max(100));
+const commander = z.string().max(40);
+
+// Chapter 1: the browser no longer sends a game state. These are everything it can send.
+
+export const createMatchSchema = z
+  .object({
+    mode: z.enum(["local", "online"]),
+    factions: z.array(factionId).min(2).max(4),
+    maxRounds: z.int().min(2).max(50).optional(),
+    commanders: z.partialRecord(factionId, commander).default({}),
+    creatorFaction: factionId.optional(),
+  })
+  .refine((m) => new Set(m.factions).size === m.factions.length, { message: "Each faction can only be picked once" });
+
+export const joinSchema = z.object({ faction: factionId, commander });
+
+// Chapter 2. The callsign's rules are checked in players.ts; this only bounds the size.
+export const signUpSchema = z.object({ callsign: z.string().max(40), turnstile: z.string().min(1).max(2048) });
+
+export const clientMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("lock"), submissions: submissionsSchema }),
+  z.object({ type: z.literal("unlock"), faction: factionId }),
+]);

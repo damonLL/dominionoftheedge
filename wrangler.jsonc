@@ -1,0 +1,67 @@
+// Wrangler configuration for Dominion of the Edge.
+// Every Cloudflare service the game uses is declared here as a "binding".
+// Chapter 0 used the Worker and static assets. Chapter 1 adds a Durable Object,
+// and Chapter 2 adds D1, KV and Turnstile. Later chapters add R2, Queues, Workflows and AI.
+// The "#region snippet:" comments mark excerpts shown in the game (tools/snippets.ts).
+//
+// Nothing in this file is tied to one Cloudflare account, so anyone can clone the repo
+// and deploy their own copy:
+// - The account comes from `wrangler login`, or CLOUDFLARE_ACCOUNT_ID in .env.
+// - D1 and KV have no IDs. On the first deploy Wrangler creates them in your account
+//   (automatic provisioning), and later deploys keep using the same ones.
+// - Custom domains are optional. List them in DOE_CUSTOM_DOMAINS in .env (see vite.config.ts).
+//   Without them the game is served on your workers.dev subdomain.
+// - Secrets live in Cloudflare, never in this file. See "secrets" below.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dominion-of-the-edge",
+
+  // The Worker entry point: our Hono API.
+  "main": "./worker/index.ts",
+
+  // Pins the runtime behaviour. Bump it deliberately, not by accident.
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // #region snippet:wrangler-assets
+  // Workers Static Assets serves the React build (index.html, JS, CSS, art).
+  // Asset requests never run the Worker, so they are fast and free.
+  // Only /api/* requests reach worker/index.ts.
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // #endregion
+
+  // #region snippet:wrangler-do
+  // Chapter 1: one Durable Object per match (worker/match.ts).
+  // The binding gives the Worker env.MATCH. The migration tells Cloudflare the class is new
+  // and should use SQLite-backed storage, which every new Durable Object class should.
+  "durable_objects": {
+    "bindings": [{ "name": "MATCH", "class_name": "Match" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Match"] }],
+  // #endregion
+
+  // #region snippet:wrangler-data
+  // Chapter 2: players and match history in D1, maps and the leaderboard in Workers KV.
+  // No IDs: `wrangler deploy` finds or creates the database and namespace in your account.
+  // D1 migrations live in migrations/ and are applied with `npm run db:migrate`.
+  "d1_databases": [{ "binding": "DB", "database_name": "dominion-of-the-edge", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "CONTENT" }],
+
+  // Turnstile keys belong to whoever deploys the game, so they are secrets set on the
+  // Worker, not values in this file. Listing them here makes `wrangler deploy` refuse to
+  // ship without them, and gives the Worker typed env.TURNSTILE_SITE_KEY and
+  // env.TURNSTILE_SECRET_KEY. The site key isn't secret (the browser needs it), but it
+  // still changes from one deployment to the next. For local dev, copy .dev.vars.example
+  // to .dev.vars, which holds Cloudflare's test keys.
+  "secrets": { "required": ["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] },
+  // #endregion
+
+  // Workers Logs: console.log output (we log structured JSON) is kept and searchable.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

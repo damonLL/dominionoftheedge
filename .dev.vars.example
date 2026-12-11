@@ -1,0 +1,7 @@
+# Local development only. Copy this file to .dev.vars (which is gitignored).
+# These are Cloudflare's Turnstile test keys: the widget always passes and
+# siteverify always accepts its dummy token. They let anyone through, so never
+# deploy with them.
+# https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

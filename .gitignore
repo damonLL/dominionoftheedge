@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+.secrets*
+!.secrets.example
+# Your own account-specific strings for scripts/check-public.mjs to look for.
+.public-denylist
+*.log
+.DS_Store
+
+# Raw art can be large; the processed WebP files in src/assets/art/ are committed instead.
+art/raw/*
+!art/raw/.gitkeep
+art/contact-sheet.html
