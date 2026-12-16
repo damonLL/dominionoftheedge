@@ -1,16 +1,18 @@
 // Wrangler configuration for Dominion of the Edge.
 // Every Cloudflare service the game uses is declared here as a "binding".
 // Chapter 0 used the Worker and static assets. Chapter 1 adds a Durable Object,
-// and Chapter 2 adds D1, KV and Turnstile. Later chapters add R2, Queues, Workflows and AI.
+// Chapter 2 adds D1, KV and Turnstile, and Chapter 3 adds Queues, Email Service and R2.
+// Later chapters add Workflows and AI.
 // The "#region snippet:" comments mark excerpts shown in the game (tools/snippets.ts).
 //
 // Nothing in this file is tied to one Cloudflare account, so anyone can clone the repo
 // and deploy their own copy:
 // - The account comes from `wrangler login`, or CLOUDFLARE_ACCOUNT_ID in .env.
-// - D1 and KV have no IDs. On the first deploy Wrangler creates them in your account
-//   (automatic provisioning), and later deploys keep using the same ones.
+// - D1, KV, R2 and the queue have no IDs. On the first deploy Wrangler creates them in
+//   your account (automatic provisioning), and later deploys keep using the same ones.
 // - Custom domains are optional. List them in DOE_CUSTOM_DOMAINS in .env (see vite.config.ts).
 //   Without them the game is served on your workers.dev subdomain.
+// - Email is optional too. Set DOE_EMAIL_DOMAIN in .env to turn it on (see vite.config.ts).
 // - Secrets live in Cloudflare, never in this file. See "secrets" below.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -57,6 +59,38 @@
   // still changes from one deployment to the next. For local dev, copy .dev.vars.example
   // to .dev.vars, which holds Cloudflare's test keys.
   "secrets": { "required": ["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] },
+  // #endregion
+
+  // #region snippet:wrangler-mail
+  // Chapter 3: play by mail. Round deadlines use Durable Object alarms, which need no
+  // configuration. Email goes through a queue, so resolving a round never waits on sending.
+  // This Worker both produces and consumes: its queue() handler sends each batch.
+  "queues": {
+    "producers": [{ "binding": "MAIL", "queue": "dominion-of-the-edge-mail" }],
+    "consumers": [{ "queue": "dominion-of-the-edge-mail", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 5 }]
+  },
+  // Email Service sends from your domain with env.EMAIL.send(). Locally nothing is sent:
+  // Wrangler prints each email in the terminal and saves it to a file.
+  // Incoming email needs no binding. A routing rule sends it to this Worker's email() handler.
+  "send_email": [{ "name": "EMAIL" }],
+  // Replay files of finished matches. No bucket name: the first deploy creates the bucket.
+  "r2_buckets": [{ "binding": "ARCHIVE" }],
+  // The domain the game emails from and takes replies on. vite.config.ts fills it in from
+  // DOE_EMAIL_DOMAIN in .env. Left empty, every email feature is off and the rest still works.
+  "vars": { "EMAIL_DOMAIN": "" },
+  // #endregion
+
+  // #region snippet:wrangler-limits
+  // Chapter 3: rate limits, counted in each Cloudflare location. API_LIMIT counts every
+  // request that changes something, per IP address, with costly ones counting more
+  // (worker/limits.ts). MAIL_LIMIT counts emailed orders per sender.
+  // These numbers are only defaults. vite.config.ts replaces them with DOE_RATE_LIMIT_API
+  // and DOE_RATE_LIMIT_MAIL from .env, so a deployment's real limits never appear in the repo.
+  // namespace_id must be unique in your account: change it if another Worker already uses it.
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "3001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "MAIL_LIMIT", "namespace_id": "3002", "simple": { "limit": 20, "period": 60 } }
+  ],
   // #endregion
 
   // Workers Logs: console.log output (we log structured JSON) is kept and searchable.

@@ -40,6 +40,10 @@ export interface MeResponse {
   player: Player | null;
   /** The public Turnstile site key for the sign-up form. Null when this server has no Turnstile keys, so sign-up is off. */
   turnstileSiteKey: string | null;
+  /** Chapter 3: this server can send turn reports, because it has an email domain. */
+  mail: boolean;
+  /** Chapter 3: the signed-in player's email address, if they added one. */
+  email: EmailStatus | null;
   trace: ServerTrace;
 }
 
@@ -93,5 +97,35 @@ export interface HistoryEntry {
 
 export interface HistoryResponse {
   matches: HistoryEntry[];
+  trace: ServerTrace;
+}
+
+// --- Chapter 3: email and your data --------------------------------------------
+
+export interface EmailStatus {
+  address: string;
+  /** False until the link in the confirmation email is used. Nothing else is sent before that. */
+  confirmed: boolean;
+}
+
+export interface SetEmailRequest {
+  email: string;
+}
+
+export interface EmailResponse {
+  email: EmailStatus | null;
+  trace: ServerTrace;
+}
+
+export interface ConfirmEmailRequest {
+  token: string;
+}
+
+export interface ConfirmEmailResponse {
+  address: string;
+  trace: ServerTrace;
+}
+
+export interface DoneResponse {
   trace: ServerTrace;
 }

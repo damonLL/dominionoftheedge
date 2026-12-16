@@ -15,7 +15,7 @@ import {
   type Submissions,
   type SystemId,
 } from "../../engine";
-import type { MatchView } from "../../shared/match";
+import type { MatchView, ResolveCause } from "../../shared/match";
 import type { Connection, MatchClient } from "../match-client";
 import type { PlayMode } from "./SetupScreen";
 import { usePalette } from "../prefs";
@@ -28,6 +28,8 @@ import { Handoff } from "./Handoff";
 import { VictoryOverlay } from "./VictoryOverlay";
 import { RulesModal } from "./RulesModal";
 import { FactionMark } from "./FactionMark";
+import { replayUrl } from "../api";
+import { localTime } from "./Deadline";
 
 export type Mode =
   | { kind: "idle" }
@@ -81,6 +83,7 @@ export function GameScreen(props: {
   // The real game lives in the Durable Object. This is the latest copy it sent us.
   const game: GameState = view.state;
   const [resolution, setResolution] = useState<{ report: RoundReport; previous: GameState } | null>(null);
+  const [cause, setCause] = useState<ResolveCause | null>(null);
   const [phase, setPhase] = useState<Phase>(() => initialPhase(view, play));
   const [seatFaction, setSeatFaction] = useState<FactionId | null>(() => unlockedSeats(view)[0] ?? null);
   const [sandboxFaction, setSandboxFaction] = useState<FactionId>(view.state.factions[0]!);
@@ -97,8 +100,9 @@ export function GameScreen(props: {
   // The Durable Object tells every seat at the same moment when a round resolves.
   useEffect(
     () =>
-      client.onResolved((v) => {
+      client.onResolved((v, why) => {
         setResolution(v.last);
+        setCause(why);
         setDrafts({});
         setMode({ kind: "idle" });
         setPhase("report");
@@ -266,11 +270,12 @@ export function GameScreen(props: {
         onQuit={onQuit}
         seats={online ? view.seats : null}
         matchCode={online ? view.code : null}
+        deadline={online ? view.deadline : null}
       />
 
       <aside className="game__left panel">
         {phase === "report" && report ? (
-          <ReportPanel map={map} report={report} finished={game.status === "finished"} onNext={nextRound} />
+          <ReportPanel map={map} report={report} cause={cause} finished={game.status === "finished"} onNext={nextRound} />
         ) : (phase === "waiting" || (online && phase === "orders" && viewer && game.eliminated.includes(viewer))) && viewer ? (
           <WaitingPanel view={view} viewer={viewer} out={game.eliminated.includes(viewer)} onChange={changeOrders} />
         ) : (
@@ -355,6 +360,7 @@ export function GameScreen(props: {
         <VictoryOverlay
           game={game}
           ranked={online ? view.seats.filter((s) => s.signedIn).length : null}
+          replay={view.replay ? replayUrl(view.code) : null}
           onLeaderboard={props.onLeaderboard}
           onNewGame={onQuit}
           onClose={() => setShowVictory(false)}
@@ -381,6 +387,11 @@ function WaitingPanel(props: { view: MatchView; viewer: FactionId; out: boolean;
           ? "You hold no worlds and no fleets, so you have no orders to give. Your socket stays open and the Durable Object keeps sending you each round, so you can watch the rest of the match."
           : "Your orders are stored in the match's Durable Object. Nobody else can see them until every commander has sealed theirs, and then the round resolves for everyone at once."}
       </p>
+      {props.view.deadline?.at && (
+        <p className="waiting__text">
+          If anyone hasn't sealed by {localTime(props.view.deadline.at)}, the match's alarm resolves the round without them, and their fleets hold.
+        </p>
+      )}
       <ul className="waiting__seats">
         {seats.map((s) => (
           <li key={s.faction} style={{ "--c": palette.faction[s.faction] } as React.CSSProperties}>

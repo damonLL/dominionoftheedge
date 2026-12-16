@@ -1,5 +1,25 @@
 import { AUTHOR, NOTICE, REPO_PATH, REPO_URL, TRADEMARKS } from "../about";
 
+/** Chapter 3: the event App listens for to open the privacy note over the current screen. */
+export const OPEN_PRIVACY = "doe:privacy";
+
+/** A real link to /privacy, so it also works in a new tab, that opens the dialog in place when clicked. */
+export function PrivacyLink() {
+  return (
+    <a
+      className="privacy-link"
+      href="/privacy"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        window.dispatchEvent(new Event(OPEN_PRIVACY));
+      }}
+    >
+      Privacy
+    </a>
+  );
+}
+
 /**
  * GitHub's Invertocat, exactly as github.com serves it. GitHub's brand rules allow it
  * as a link to your own project, unmodified: white or black only, no other colours,
@@ -41,7 +61,9 @@ export function UnofficialNotice() {
     <aside className="notice" aria-label="About this project">
       <span className="notice__tag">Unofficial</span>
       <p className="notice__text">{NOTICE}</p>
-      <p className="notice__tm">{TRADEMARKS}</p>
+      <p className="notice__tm">
+        {TRADEMARKS} <PrivacyLink />
+      </p>
     </aside>
   );
 }
@@ -55,6 +77,7 @@ export function SiteFooter() {
         An independent project by {AUTHOR}. Not affiliated with or endorsed by Cloudflare, Inc.
       </span>
       <GitHubLink variant="inline" />
+      <PrivacyLink />
     </footer>
   );
 }

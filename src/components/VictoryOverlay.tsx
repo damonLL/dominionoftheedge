@@ -9,6 +9,8 @@ export function VictoryOverlay(props: {
   game: GameState;
   /** Online matches only: how many seats were held by signed-in players. */
   ranked: number | null;
+  /** Chapter 3: where to download this match's replay from R2, once it's archived. */
+  replay: string | null;
   onLeaderboard: () => void;
   onNewGame: () => void;
   onClose: () => void;
@@ -53,6 +55,11 @@ export function VictoryOverlay(props: {
           <button className="btn btn--primary" onClick={onNewGame}>New campaign</button>
           <button className="btn btn--ghost" onClick={onClose}>Review the map</button>
           {ranked !== null && <button className="btn btn--ghost" onClick={props.onLeaderboard}>Leaderboard</button>}
+          {props.replay && (
+            <a className="btn btn--ghost" href={props.replay} download>
+              Download replay
+            </a>
+          )}
         </div>
         {ranked !== null && (
           <p className="victory__record">
@@ -60,6 +67,9 @@ export function VictoryOverlay(props: {
               ? `The match's Durable Object recorded this result in D1 for ${ranked === 1 ? "the signed-in commander" : `${ranked} signed-in commanders`} and published the new leaderboard to Workers KV.`
               : "Nobody in this match was signed in, so it wasn't recorded."}
           </p>
+        )}
+        {props.replay && (
+          <p className="victory__record">The match's Durable Object archived a replay of every round to R2. Anyone with this match code can download it.</p>
         )}
         <p className="victory__credit">Every round was adjudicated by a Cloudflare Worker.</p>
         <SiteFooter />

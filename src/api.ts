@@ -3,6 +3,9 @@
 
 import type {
   ApiError,
+  ConfirmEmailResponse,
+  DoneResponse,
+  EmailResponse,
   HistoryResponse,
   LeaderboardResponse,
   MapResponse,
@@ -18,6 +21,8 @@ import { recordTrace } from "./trace";
 async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const started = performance.now();
   let status: number | null = null;
+  // Tokens in a query string are left out of the Signal log.
+  const shown = path.replace(/token=[^&]+/, "token=…");
   try {
     const res = await fetch(path, {
       method,
@@ -31,7 +36,7 @@ async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "
     }
     recordTrace({
       method,
-      path,
+      path: shown,
       status,
       clientMs: performance.now() - started,
       server: json.trace,
@@ -43,7 +48,7 @@ async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "
     return json;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    recordTrace({ method, path, status, clientMs: performance.now() - started, server: null, steps: [], error: message, sent: body });
+    recordTrace({ method, path: shown, status, clientMs: performance.now() - started, server: null, steps: [], error: message, sent: body });
     throw err;
   }
 }
@@ -60,7 +65,16 @@ export const api = {
   signOut: () => call<SignOutResponse>("DELETE", "/api/session"),
   leaderboard: () => call<LeaderboardResponse>("GET", "/api/leaderboard"),
   myMatches: () => call<HistoryResponse>("GET", "/api/me/matches"),
+  // Chapter 3.
+  setEmail: (email: string, turnstile: string) => call<EmailResponse>("POST", "/api/me/email", { email, turnstile }),
+  removeEmail: () => call<EmailResponse>("DELETE", "/api/me/email"),
+  confirmEmail: (token: string) => call<ConfirmEmailResponse>("POST", "/api/email/confirm", { token }),
+  unsubscribe: (token: string) => call<DoneResponse>("POST", `/api/email/unsubscribe?token=${encodeURIComponent(token)}`),
+  deletePlayer: () => call<DoneResponse>("DELETE", "/api/me"),
 };
+
+/** Chapter 3: where a finished match's replay can be downloaded, straight from R2 through the Worker. */
+export const replayUrl = (code: string) => `/api/matches/${code}/replay`;
 
 /** Seat tokens are kept in this browser so a reload reconnects to the same seat. */
 export interface SavedSeat {

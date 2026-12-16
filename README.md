@@ -6,11 +6,11 @@ A space strategy game for learning the Cloudflare developer platform. Two to fou
 
 Play it at [dominionoftheedge.dev](https://dominionoftheedge.dev). The source is at [github.com/damonll/dominionoftheedge](https://github.com/damonll/dominionoftheedge).
 
-The project is written in chapters, and each one adds services to the same game. Chapter 2, players and match history with D1, Workers KV and Turnstile, is playable now. Start with the [field manual](docs/README.md). Finished chapters are tagged in git, starting with `chapter-2`.
+The project is written in chapters, and each one adds services to the same game. Chapter 3, play by mail with Durable Object alarms, Email Service, Queues, R2 and Rate Limiting, is playable now. Start with the [field manual](docs/README.md). Finished chapters are tagged in git, starting with `chapter-2`.
 
 ## Run it locally
 
-You need Node.js 22.13 or later. You don't need a Cloudflare account: the database, the key-value store and the Durable Objects all run on your machine.
+You need Node.js 22.13 or later. You don't need a Cloudflare account: the database, the key-value store, the Durable Objects, the queue and the bucket all run on your machine.
 
 ```sh
 npm install
@@ -22,11 +22,13 @@ npm run dev
 
 Open the URL Vite prints, usually <http://localhost:5173>. The Cloudflare Vite plugin runs the Worker inside workerd, the same open-source runtime Cloudflare uses in production, so the API behaves locally the way it does when deployed.
 
-Copying `.dev.vars` and publishing the map are optional. Without `.dev.vars`, sign-up is turned off but guests can still play. Without a published map, the Worker falls back to the copy bundled with it. The migration isn't optional: without the tables, sign-up and the leaderboard fail.
+Copying `.dev.vars` and publishing the map are optional. Without `.dev.vars`, sign-up is turned off but guests can still play. Without a published map, the Worker falls back to the copy bundled with it. The migrations aren't optional: without the tables, sign-up and the leaderboard fail.
+
+Email is off until you set `DOE_EMAIL_DOMAIN` in `.env` (copied from `.env.example`). Locally any domain works, because nothing is sent: the dev server prints each email and saves it under `.wrangler/tmp/email/`. [Chapter 3](docs/03-play-by-mail.md#exercise-a-round-by-email) shows how to reply to one.
 
 ## Deploy your own copy
 
-Everything the game uses so far is available on the Workers Free plan.
+Everything the game uses is available on the Workers Free plan, with one exception: Email Sending to anyone other than your own verified addresses needs Workers Paid. Email is optional, and the game works without it.
 
 1. Log in with `npx wrangler login`.
 2. Optional: copy `.env.example` to `.env`. Set `CLOUDFLARE_ACCOUNT_ID` so Wrangler never asks which account to use, and `DOE_CUSTOM_DOMAINS` if you want the game on your own domain. Without custom domains it's served on your `workers.dev` subdomain.
@@ -47,7 +49,8 @@ Everything the game uses so far is available on the Workers Free plan.
    npm run maps:publish
    ```
 
-7. From then on, deploy with `npm run deploy`.
+7. Optional, for turn reports by email: set `DOE_EMAIL_DOMAIN` in `.env` to a domain on the same account, onboard it to Email Sending, enable Email Routing and turn on subaddressing. [Chapter 3](docs/03-play-by-mail.md#deploy-your-own-copy) has the steps. You can also set your own rate limits in `DOE_RATE_LIMIT_API` and `DOE_RATE_LIMIT_MAIL`.
+8. From then on, deploy with `npm run deploy`. The first deploy after Chapter 3 creates the mail queue and the R2 bucket for replays, and, with an email domain set, the routing rule for `orders@<domain>`.
 
 To see the logs, open your Worker in the dashboard and go to **Observability**, or stream them with `npx wrangler tail`.
 
@@ -58,9 +61,9 @@ None of these are committed, so the repo works for any account.
 | Setting | Where it lives |
 |---|---|
 | Turnstile test keys for local dev | `.dev.vars`, copied from `.dev.vars.example` |
-| Account ID and custom domains | `.env`, copied from `.env.example` |
+| Account ID, custom domains, email domain and rate limits | `.env`, copied from `.env.example` |
 | Turnstile site key and secret key | Secrets on your Worker. The first deploy uploads them from `.secrets`. Change one later with `npx wrangler secret put TURNSTILE_SECRET_KEY`. |
-| D1 database and KV namespace IDs | Your Cloudflare account. Wrangler looks them up on every deploy. |
+| D1 database, KV namespace, queue and R2 bucket IDs | Your Cloudflare account. Wrangler looks them up on every deploy. |
 
 `wrangler.jsonc` lists the two Turnstile secrets under `secrets.required`, so `wrangler deploy` refuses to ship a Worker that's missing either one.
 
@@ -71,7 +74,7 @@ Before you commit, run `npm run check:public`. It scans every file that would be
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server with the Worker running in workerd. |
-| `npm test` | Run the rules engine, match rules, SQL, map and code excerpt tests with Vitest. |
+| `npm test` | Run the rules engine, match rules, email, SQL, map and code excerpt tests with Vitest. |
 | `npm run typecheck` | Type-check the browser, Worker and engine code. |
 | `npm run build` | Build the app and the Worker into `dist/`. |
 | `npm run deploy` | Build, then deploy with Wrangler. See [Deploy your own copy](#deploy-your-own-copy) first. |
@@ -83,14 +86,15 @@ Before you commit, run `npm run check:public`. It scans every file that would be
 | `npm run cf-typegen` | Regenerate the `Env` types from `wrangler.jsonc`. |
 | `node scripts/smoke-match.mjs <url>` | Check a running copy end to end: create a match, join it, connect two WebSockets and resolve a round. |
 | `node scripts/smoke-players.mjs <url>` | Check sign-up, sessions, the leaderboard and match history. Against a deployed copy it only runs the checks that don't create players. |
-| `node scripts/ws.mjs <url> <code> <token> '<json>'` | Send messages over a match's WebSocket and print the replies. Used in the exercises for [Chapter 1](docs/01-online-matches.md#exercise-try-the-chapter-0-cheat-again) and [Chapter 2](docs/02-players-and-data.md#exercise-follow-your-data). |
+| `node scripts/smoke-mail.mjs <url>` | Check deadlines, email, the queue, replays and rate limits. Locally it plays a two-round match by email and takes about two minutes. Against a deployed copy it only makes requests that change nothing. |
+| `node scripts/ws.mjs <url> <code> <token> '<json>'` | Send messages over a match's WebSocket and print the replies. Used in the exercises for [Chapter 1](docs/01-online-matches.md#exercise-try-the-chapter-0-cheat-again), [Chapter 2](docs/02-players-and-data.md#exercise-follow-your-data) and [Chapter 3](docs/03-play-by-mail.md#exercise-a-round-by-email). |
 
 ## How the code is laid out
 
 | Path | What's in it |
 |---|---|
 | `engine/` | The rules, in plain TypeScript with no browser or Cloudflare code. Both the browser and the Worker import it. |
-| `worker/` | The Worker, a Hono API with zod validation and a per-request trace, and the `Match` Durable Object in `worker/match.ts`. The match rules are in `worker/match-logic.ts`, and players, history and maps have a file each. |
+| `worker/` | The Worker, a Hono API with zod validation and a per-request trace, and the `Match` Durable Object in `worker/match.ts`. The match rules are in `worker/match-logic.ts`. Players, history, maps, email addresses, outgoing mail, incoming mail, replays and rate limits have a file each. |
 | `shared/` | Types shared by the Worker and the browser. |
 | `src/` | The React app. Lesson text is in `src/lessons.ts`, the chapter briefings are in `src/chapters.ts`, and the WebSocket client is `src/match-client.ts`. |
 | `maps/` | Map files. They're bundled with the Worker as a fallback and published to Workers KV. |

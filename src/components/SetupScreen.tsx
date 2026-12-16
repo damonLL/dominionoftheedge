@@ -4,6 +4,7 @@ import { FACTIONS, FACTION_IDS, type FactionId } from "../../engine";
 import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
 import { FactionMark, MARK_NAMES } from "./FactionMark";
+import { deadlineLength } from "./Deadline";
 
 export type PlayMode = "online" | "hotseat" | "sandbox";
 
@@ -14,7 +15,12 @@ export interface SetupResult {
   mode: PlayMode;
   /** Online only: the faction this device commands. */
   creatorFaction: FactionId;
+  /** Chapter 3, online only: minutes per round, or null to wait for every commander. */
+  deadlineMinutes: number | null;
 }
+
+/** Chapter 3: round deadline choices, in minutes. Five minutes is long enough to watch an alarm fire. */
+const DEADLINES: (number | null)[] = [null, 5, 24 * 60, 3 * 24 * 60];
 
 const MODE_NOTE: Record<PlayMode, string> = {
   online:
@@ -44,6 +50,7 @@ export function SetupScreen(props: {
   const [maxRounds, setMaxRounds] = useState(12);
   const [mode, setMode] = useState<PlayMode>("online");
   const [mine, setMine] = useState<FactionId>("solar");
+  const [deadline, setDeadline] = useState<number | null>(null);
 
   // Your callsign follows you to whichever faction you command, unless you've typed another name.
   const pickMine = (f: FactionId) => {
@@ -68,7 +75,7 @@ export function SetupScreen(props: {
     try {
       const factions = FACTION_IDS.filter((f) => picked.includes(f));
       const creatorFaction = factions.includes(mine) ? mine : factions[0]!;
-      await props.onLaunch({ factions, commanders: names, maxRounds, mode, creatorFaction });
+      await props.onLaunch({ factions, commanders: names, maxRounds, mode, creatorFaction, deadlineMinutes: mode === "online" ? deadline : null });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -150,8 +157,26 @@ export function SetupScreen(props: {
               ))}
             </fieldset>
           )}
+          {mode === "online" && (
+            <fieldset className="seg">
+              <legend>Round deadline</legend>
+              {DEADLINES.map((d) => (
+                <label key={d ?? "none"} className={`seg__opt ${deadline === d ? "seg__opt--on" : ""}`}>
+                  <input type="radio" name="deadline" checked={deadline === d} onChange={() => setDeadline(d)} />
+                  {d === null ? "None" : deadlineLength(d)}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="setup__notes">
             <p className="setup__mode-note">{MODE_NOTE[mode]}</p>
+            {mode === "online" && deadline !== null && (
+              <p className="setup__mode-note">
+                Play by mail: each round resolves {deadlineLength(deadline)} after it starts, with the orders sealed by then, and
+                fleets without orders hold. Signed-in commanders who add an email address get a turn report every round and can
+                reply with their orders.
+              </p>
+            )}
             {mode === "online" && (
               <p className="setup__account">
                 {callsign ? (

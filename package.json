@@ -21,7 +21,7 @@
     "typecheck": "tsc -b",
     "check:public": "node scripts/check-public.mjs",
     "check:public:history": "node scripts/check-public.mjs --history",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "wrangler types --strict-vars=false",
     "art": "node scripts/build-art.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
@@ -34,6 +34,7 @@
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/michroma": "^5.3.0",
     "hono": "^4.13.23",
+    "postal-mime": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"

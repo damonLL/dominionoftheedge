@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { FactionId, StarMap, Submissions } from "../engine";
-import type { ClientMessage, MatchView, ServerMessage } from "../shared/match";
+import type { ClientMessage, MatchView, ResolveCause, ServerMessage } from "../shared/match";
 import { recordTrace } from "./trace";
 
 export type Connection = "connecting" | "open" | "reconnecting" | "closed";
@@ -25,7 +25,7 @@ export class MatchClient {
   #ws: WebSocket | null = null;
   #snapshot: Snapshot = { view: null, map: null, connection: "connecting", error: null };
   #listeners = new Set<() => void>();
-  #resolvedListeners = new Set<(view: MatchView) => void>();
+  #resolvedListeners = new Set<(view: MatchView, cause: ResolveCause) => void>();
   #retries = 0;
   #closed = false;
   #retryTimer: number | undefined;
@@ -48,8 +48,8 @@ export class MatchClient {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Called once each time a round resolves, with the new view. */
-  onResolved(listener: (view: MatchView) => void): () => void {
+  /** Called once each time a round resolves, with the new view and what made it resolve. */
+  onResolved(listener: (view: MatchView, cause: ResolveCause) => void): () => void {
     this.#resolvedListeners.add(listener);
     return () => this.#resolvedListeners.delete(listener);
   }
@@ -104,7 +104,9 @@ export class MatchClient {
       (msg.type === "error" || msg.type === "resolved" || (msg.type === "view" && (msg.reason === "locked" || msg.reason === "unlocked")));
 
     // Name each Signal log entry after what caused it, and time it from when that started.
-    let label = msg.type === "resolved" ? "resolved" : "update";
+    // Chapter 3: a round resolved by its alarm is "deadline", and orders that came by email are "email".
+    let label =
+      msg.type === "resolved" ? (msg.cause === "deadline" ? "deadline" : "resolved") : msg.type === "view" && msg.reason === "email" ? "email" : "update";
     let started = now;
     let sent: unknown;
     if (msg.type === "view" && msg.reason === "welcome") {
@@ -133,7 +135,7 @@ export class MatchClient {
 
     if (msg.type === "error") return this.#set({ error: msg.message });
     this.#set({ view: msg.view, error: null, ...(msg.type === "view" && msg.map ? { map: msg.map } : {}) });
-    if (msg.type === "resolved") for (const l of this.#resolvedListeners) l(msg.view);
+    if (msg.type === "resolved") for (const l of this.#resolvedListeners) l(msg.view, msg.cause);
   }
 
   // #region snippet:client-transmit

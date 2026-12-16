@@ -1,9 +1,10 @@
 import { FACTIONS, supplyCounts, type FactionId, type GameState } from "../../engine";
-import type { SeatView } from "../../shared/match";
+import type { Deadline, SeatView } from "../../shared/match";
 import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
 import { FactionMark } from "./FactionMark";
 import { CHAPTERS } from "../chapters";
+import { DeadlineClock } from "./Deadline";
 
 const CURRENT = CHAPTERS.find((c) => c.status === "current") ?? CHAPTERS[0]!;
 
@@ -19,6 +20,8 @@ export function Hud(props: {
   /** Online matches: who is connected and who has sealed orders. */
   seats: SeatView[] | null;
   matchCode: string | null;
+  /** Chapter 3: the round deadline, if this match has one. */
+  deadline: Deadline | null;
 }) {
   const { game, viewer, showTrace, onToggleTrace, onRules, onDisplay, onManual, onQuit } = props;
   const seatOf = (f: FactionId) => props.seats?.find((s) => s.faction === f);
@@ -50,6 +53,7 @@ export function Hud(props: {
         <span className="hud__label">Round</span>
         <span className="hud__value">{String(game.round).padStart(2, "0")}</span>
         <span className="hud__of">/ {String(game.maxRounds).padStart(2, "0")}</span>
+        {game.status === "active" && <DeadlineClock deadline={props.deadline} />}
       </div>
 
       <ol className="standings" aria-label="Supply worlds held by each faction">

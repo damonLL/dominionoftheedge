@@ -23,6 +23,12 @@ export interface Lesson {
 
 const SKIPPED_WORKER_WS = { name: "Worker", skipped: "The socket already leads to the Durable Object" };
 
+const PLAY_BY_MAIL_DOCS = [
+  { label: "Durable Object alarms", href: "https://developers.cloudflare.com/durable-objects/api/alarms/" },
+  { label: "Queues", href: "https://developers.cloudflare.com/queues/" },
+  { label: "Email Service", href: "https://developers.cloudflare.com/email-service/" },
+];
+
 export const LESSONS: Record<string, Lesson> = {
   page: {
     title: "Workers Static Assets",
@@ -60,7 +66,7 @@ export const LESSONS: Record<string, Lesson> = {
   "POST /api/matches": {
     title: "One Durable Object per match",
     short: "The Worker set up a Durable Object for the new match code.",
-    hops: ["Browser", "Worker", { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true }, "KV", "Durable Object", "Storage"],
+    hops: ["Browser", "Worker", "Rate limit", { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true }, "KV", "Durable Object", "Storage"],
     body:
       "The Worker picked a six-character code and called env.MATCH.getByName(code). Every call with that name, from anywhere in the world, reaches the same single instance, so the match has exactly one copy and it lives there. The object saved the match in its own storage and returned your seat token.",
     more: [
@@ -93,7 +99,7 @@ export const LESSONS: Record<string, Lesson> = {
   "POST /api/matches/:code/join": {
     title: "Claiming a seat without a race",
     short: "The match's Durable Object gave you a seat and a token.",
-    hops: ["Browser", "Worker", { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true }, "Durable Object", "Storage"],
+    hops: ["Browser", "Worker", "Rate limit", { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true }, "Durable Object", "Storage"],
     body:
       "If two players pick the same seat at the same moment, both requests reach the same object. It checks the seat and saves it with no await in between, and Durable Objects don't deliver new events while a storage write is in flight. One player gets the seat and the other gets a 409.",
     more: [
@@ -152,8 +158,11 @@ export const LESSONS: Record<string, Lesson> = {
     hops: [
       "Durable Object",
       "Storage",
+      { name: "Alarm", skipped: "Only matches with a round deadline set one", ifUsed: true },
       { name: "D1", skipped: "Only when an online match with signed-in players ends", ifUsed: true },
       { name: "KV", skipped: "Only when an online match with signed-in players ends", ifUsed: true },
+      { name: "R2", skipped: "Only when a match ends", ifUsed: true },
+      { name: "Queues", skipped: "Only play-by-mail matches send turn reports", ifUsed: true },
       "Every player",
     ],
     body:
@@ -161,8 +170,9 @@ export const LESSONS: Record<string, Lesson> = {
     more: [
       "viewFor() builds each player's message. It includes your own sealed orders and nobody else's.",
       "Chapter 2: when an online match ends, the object writes the result to D1 for every signed-in seat, reruns the leaderboard query once and publishes the answer to KV, all before it tells anyone. If D1 is unreachable it says so in this trace and tries again the next time someone connects. Both inserts use ON CONFLICT DO NOTHING, so a retry can't count a match twice.",
+      "Chapter 3: in a match with a round deadline, saving the new round also moves the object's alarm to the next deadline, and the turn reports go on a queue instead of being sent here. When any match ends, the object gathers every round from its storage into one replay file and writes it to R2.",
     ],
-    snippets: ["do-record", "record-result", "sql-record", "do-broadcast"],
+    snippets: ["do-new-round", "do-record", "record-result", "sql-record", "do-archive", "r2-put", "do-broadcast"],
     docs: [
       { label: "Rules of Durable Objects", href: "https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/" },
       { label: "D1 batch()", href: "https://developers.cloudflare.com/d1/worker-api/d1-database/#batch" },
@@ -199,7 +209,7 @@ export const LESSONS: Record<string, Lesson> = {
   "POST /api/players": {
     title: "Sign-up behind Turnstile",
     short: "The Worker had Turnstile check the token from the widget, then created you in D1.",
-    hops: ["Browser", "Worker", "Turnstile", "D1"],
+    hops: ["Browser", "Worker", "Rate limit", "Turnstile", "D1"],
     body:
       "The widget in the form produced a token. On its own that proves nothing: the Worker sent it to Turnstile's siteverify API with the secret key, and only created anything once Turnstile said yes. The player and the first session went into D1 in one batch, which runs as a single transaction.",
     more: [
@@ -207,8 +217,9 @@ export const LESSONS: Record<string, Lesson> = {
       "Tokens expire after five minutes and can be redeemed once, so after a failed attempt the form resets the widget for a fresh one.",
       "Two people can race for the same callsign. The UNIQUE constraint on callsign_key decides, inside D1, and the loser gets a 409.",
       "The session cookie is HttpOnly (page scripts can't read it), Secure (HTTPS only) and SameSite=Lax (other sites can't send it with a POST).",
+      "Chapter 3: before any of that, the Workers Rate Limiting binding counted the request against your IP address. A sign-up counts ten times as much as an ordinary request, so a script runs out of allowance after a handful.",
     ],
-    snippets: ["client-turnstile", "worker-signup", "turnstile-verify", "sign-up"],
+    snippets: ["client-turnstile", "worker-signup", "turnstile-verify", "sign-up", "worker-limit"],
     docs: [
       { label: "Turnstile server-side validation", href: "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/" },
       { label: "Turnstile test keys", href: "https://developers.cloudflare.com/turnstile/troubleshooting/testing/" },
@@ -218,7 +229,7 @@ export const LESSONS: Record<string, Lesson> = {
   "DELETE /api/session": {
     title: "Signing out",
     short: "The Worker deleted your session from D1 and cleared the cookie.",
-    hops: ["Browser", "Worker", "D1"],
+    hops: ["Browser", "Worker", "Rate limit", "D1"],
     body:
       "Signing out deletes the session row, so the cookie stops working even if a copy of it survived somewhere, then tells the browser to forget it. The player and their match history stay in D1.",
     more: ["There's no password, so a signed-out callsign can't be signed back in to. Chapter 2 keeps it that simple on purpose."],
@@ -252,6 +263,108 @@ export const LESSONS: Record<string, Lesson> = {
     docs: [
       { label: "D1 overview", href: "https://developers.cloudflare.com/d1/" },
       { label: "Query JSON in D1", href: "https://developers.cloudflare.com/d1/sql-api/query-json/" },
+    ],
+  },
+
+  // --- Chapter 3: play by mail -------------------------------------------------
+  "WS deadline": {
+    title: "An alarm ended the round",
+    short: "The round's deadline passed, so the match's Durable Object woke itself and resolved it.",
+    hops: [
+      "Alarm",
+      "Durable Object",
+      "Storage",
+      { name: "D1", skipped: "Only when an online match with signed-in players ends", ifUsed: true },
+      { name: "R2", skipped: "Only when a match ends", ifUsed: true },
+      { name: "Queues", skipped: "Only signed-in commanders can get turn reports", ifUsed: true },
+      "Every player",
+    ],
+    body:
+      "Nobody sent anything. When the round started, the Durable Object set an alarm for its deadline, and at that moment Cloudflare started the object, even if it had been asleep for days, and ran its alarm() method. That resolved the round with the orders that were sealed, and fleets without orders held.",
+    more: [
+      "Each object has one alarm. Saving a new round moves it to the next deadline in the same write as the match itself, so the two can't disagree after a crash.",
+      "If alarm() throws, Cloudflare runs it again with backoff. That's why it first checks the deadline really has passed: a repeat finds the round already resolved and does nothing.",
+      "Turn reports go on a queue, one message per signed-in commander, and the queue's consumer sends them. The round never waits for email.",
+    ],
+    snippets: ["do-alarm", "logic-deadline", "do-save", "do-new-round", "mail-report"],
+    docs: [
+      { label: "Durable Object alarms", href: "https://developers.cloudflare.com/durable-objects/api/alarms/" },
+      { label: "Queues", href: "https://developers.cloudflare.com/queues/" },
+    ],
+  },
+  "WS email": {
+    title: "Orders that came by email",
+    short: "A commander replied to their turn report. The Worker's email handler passed the orders to this match.",
+    hops: ["Email Routing", "Worker", "Durable Object", "D1", "Storage", "Every player"],
+    body:
+      "Each turn report has its own reply address: orders, a plus sign, the match code and a random token, at the game's domain. Email Routing sent the reply to the Worker's email() handler, which read it with postal-mime and called the match's Durable Object. The object checked the token, checked in D1 that the email came from that seat's confirmed address, read the orders line by line and sealed them, just as if they'd come over a WebSocket.",
+    more: [
+      "Anything that can't be read seals nothing. The commander gets a receipt listing the problem lines, so nobody finds out after the deadline that half their orders were dropped.",
+      "An email to a reply address the match doesn't know, or from the wrong sender, is rejected with setReject(). The sender's own mail server tells them, and the game never emails an address it can't vouch for.",
+      "The receipt goes out through the same queue as turn reports.",
+    ],
+    snippets: ["mail-receive", "do-email", "mail-parse"],
+    docs: [
+      { label: "Email Workers", href: "https://developers.cloudflare.com/email-service/api/route-emails/email-handler/" },
+      { label: "Subaddressing", href: "https://developers.cloudflare.com/email-service/configuration/email-routing-addresses/#subaddressing" },
+      { label: "postal-mime", href: "https://github.com/postalsys/postal-mime" },
+    ],
+  },
+  "POST /api/me/email": {
+    title: "An address, confirmed by email",
+    short: "The Worker checked Turnstile, saved your address in D1 and queued a confirmation email.",
+    hops: ["Browser", "Worker", "Rate limit", "Turnstile", "D1", "Queues"],
+    body:
+      "Your address went into D1 unconfirmed, with the hash of a random token, and a confirmation email carrying the token went on the queue. The queue's consumer sends it with Email Service. Nothing else is sent to the address until the link in it is used, so nobody can sign someone else up for mail.",
+    more: [
+      "One INSERT ... ON CONFLICT DO UPDATE both saves the address and enforces a 10-minute wait between confirmation emails: its WHERE clause only lets the update through if the last email went out before then. Zero rows changed means too soon.",
+      "Turnstile checks this form too, with its own action, because each request sends an email to whatever address was typed.",
+    ],
+    snippets: ["worker-email", "set-email", "sql-set-email", "mail-produce", "mail-consume"],
+    docs: [...PLAY_BY_MAIL_DOCS, { label: "Upsert in SQLite", href: "https://www.sqlite.org/lang_upsert.html" }],
+  },
+  "DELETE /api/me/email": {
+    title: "Removing your address",
+    short: "The Worker deleted your email address from D1.",
+    hops: ["Browser", "Worker", "Rate limit", "D1"],
+    body:
+      "The address lives in its own table, so removing it is one DELETE that leaves nothing behind. Turn reports already on the queue are dropped too: the consumer looks the address up when it sends, and finds nothing.",
+    snippets: ["sql-emails", "mail-consume"],
+    docs: [{ label: "D1 overview", href: "https://developers.cloudflare.com/d1/" }],
+  },
+  "POST /api/email/confirm": {
+    title: "Confirming an address",
+    short: "The Worker matched the link's token to its hash in D1 and marked the address confirmed.",
+    hops: ["Browser", "Worker", "Rate limit", "D1"],
+    body:
+      "The link in the confirmation email carried a random token, and D1 holds only its hash. One UPDATE ... RETURNING finds the row by that hash, checks the link is under a day old, marks the address confirmed and clears the hash so the link can't be used twice.",
+    more: [
+      "The link opens a page with a button instead of confirming on its own, because some mail apps open every link in an email to scan it.",
+      "No session is needed. The token is the proof, so the link works on a phone that was never signed in.",
+    ],
+    snippets: ["sql-emails"],
+    docs: [{ label: "D1 overview", href: "https://developers.cloudflare.com/d1/" }],
+  },
+  "POST /api/email/unsubscribe": {
+    title: "One-click unsubscribe",
+    short: "The Worker deleted the address that the link in your email belongs to.",
+    hops: ["Browser", "Worker", "Rate limit", "D1"],
+    body:
+      "Every email carries an unsubscribe link and a List-Unsubscribe header. Mail apps that support one-click unsubscribe (RFC 8058) show their own button, which POSTs to the same URL with no cookies. Either way, the Worker deletes the address.",
+    snippets: ["mail-consume"],
+    docs: [{ label: "RFC 8058", href: "https://www.rfc-editor.org/rfc/rfc8058" }],
+  },
+  "DELETE /api/me": {
+    title: "Deleting a player",
+    short: "The Worker deleted your player, results, sessions and address from D1 in one batch, then republished the leaderboard.",
+    hops: ["Browser", "Worker", "Rate limit", "D1", "KV"],
+    body:
+      "Sessions and the email address are deleted with the player by ON DELETE CASCADE. Results aren't, on purpose, so a second statement in the same batch deletes them, and the batch runs as one transaction. Then the leaderboard in KV is published again without you.",
+    more: ["A match you're still in keeps your seat, and when it ends your result simply isn't recorded: the insert only adds players that still exist."],
+    snippets: ["worker-delete-player", "delete-player", "sql-delete-player", "sql-record"],
+    docs: [
+      { label: "D1 batch()", href: "https://developers.cloudflare.com/d1/worker-api/d1-database/#batch" },
+      { label: "Foreign keys in D1", href: "https://developers.cloudflare.com/d1/sql-api/foreign-keys/" },
     ],
   },
 };

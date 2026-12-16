@@ -1020,6 +1020,25 @@ kbd {
   color: var(--cream-faint);
 }
 
+/* Chapter 3: the round deadline. */
+.hud__deadline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.hud__value--small {
+  font-size: 16px;
+}
+
+.hud__deadline--soon .hud__value {
+  color: var(--orange);
+}
+
 .hud__actions {
   display: flex;
   gap: 8px;
@@ -1940,6 +1959,11 @@ kbd {
 .svc--d1 { color: #c9a8ff; }
 .svc--kv { color: #f2a0c0; }
 .svc--turnstile { color: #8fd8ff; }
+.svc--alarm { color: #ffd479; }
+.svc--queues { color: #9fe0b5; }
+.svc--email { color: #a8c8ff; }
+.svc--r2 { color: #f6b26b; }
+.svc--limit { color: #d9d9d9; }
 
 .tcard__ray {
   display: block;
@@ -3879,6 +3903,85 @@ kbd {
   width: min(720px, 100%);
 }
 
+/* Chapter 3: the account dialog, the privacy note and the pages email links open. */
+.account-dialog__section + .account-dialog__section {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+}
+
+.account-dialog__section .board__h {
+  margin-top: 18px;
+}
+
+.account-dialog__section .signup__text {
+  margin-bottom: 12px;
+}
+
+.account-dialog__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.account-dialog__row--center {
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.privacy {
+  width: min(720px, 100%);
+}
+
+.privacy__intro {
+  margin: 0 0 6px;
+  color: var(--cream);
+}
+
+.privacy__section p,
+.privacy__section li {
+  color: var(--cream-dim);
+  line-height: 1.55;
+}
+
+.privacy__section p {
+  margin: 0 0 10px;
+}
+
+.privacy__section ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.privacy__section li + li {
+  margin-top: 6px;
+}
+
+.privacy__h {
+  margin: 22px 0 8px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.privacy__links {
+  margin: 20px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--cream-dim);
+}
+
+.privacy__links a,
+.privacy-link {
+  color: var(--cream);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
 .board__note {
   display: flex;
   flex-wrap: wrap;
@@ -4138,6 +4241,11 @@ kbd {
     display: none;
   }
 
+  /* Chapter 3: a play-by-mail match keeps its round and countdown in view. */
+  .hud__round:has(.hud__deadline) {
+    display: flex;
+  }
+
   .factions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4236,13 +4344,24 @@ kbd {
 
   .hud {
     order: -2;
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) lets the row be narrower than its widest child, so the standings
+       scroll inside it and the buttons wrap, instead of the whole page scrolling sideways. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: none;
     gap: 10px;
   }
 
   .hud > * {
     grid-area: auto;
+  }
+
+  .hud__actions {
+    flex-wrap: wrap;
+  }
+
+  .hud__round {
+    padding-left: 0;
+    border-left: 0;
   }
 
   .hud__brand {

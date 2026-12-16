@@ -98,7 +98,7 @@ export const CHAPTERS: Chapter[] = [
   {
     n: 2,
     title: "Players and data",
-    status: "current",
+    status: "done",
     patch: "patch-02-archive",
     summary:
       "Sign up with a callsign and your online matches are recorded. A leaderboard ranks every signed-in commander, and the map can change without redeploying the Worker. Guests can still play everything.",
@@ -125,35 +125,35 @@ export const CHAPTERS: Chapter[] = [
     tryIt:
       "Sign up on the title screen: Turnstile checks you're a person, then the Worker creates your callsign in D1. Play an online match to the end while signed in, then open the leaderboard. The match's Durable Object recorded the result in D1 and published the leaderboard to KV. Pick each request in the Signal log to see which service answered.",
     note: {
-      title: "What Chapter 3 fixes",
-      body: "Every commander still has to be online at once. A round waits until everyone has sealed their orders, so one player who never comes back stalls the match. Chapter 3 gives each round a deadline.",
+      title: "The flaw Chapter 3 fixed",
+      body: "Every commander had to be online at once. A round waited until everyone had sealed their orders, so one player who never came back stalled the match. Chapter 3 gives each round a deadline.",
     },
     files: ["migrations/0001_players_and_history.sql", "worker/players.ts", "worker/history.ts", "worker/maps.ts", "worker/sql.ts", "maps/the-rim.json"],
   },
   {
     n: 3,
     title: "Play by mail",
-    status: "next",
+    status: "current",
     patch: "patch-03-relay",
     summary:
-      "Slow games that run over days, the way Diplomacy was played by post. Each round has a deadline, turn reports arrive by email and finished matches are archived.",
+      "Slow games that run over days, the way Diplomacy was played by post. Online matches can give each round a deadline. Signed-in commanders can get a turn report by email every round and reply with their orders, and every finished match is archived as a replay.",
     services: [
       {
         name: "Alarms",
         what: "A Durable Object can set a time to wake itself up, even with nobody connected.",
-        role: "At the round deadline the match resolves with whatever orders have arrived.",
+        role: "At the round deadline the match wakes and resolves the round with the orders that are in. Fleets without orders hold.",
         href: "https://developers.cloudflare.com/durable-objects/api/alarms/",
       },
       {
         name: "Email Service",
         what: "Send email from a Worker, and route incoming email to a Worker.",
-        role: "Each commander gets a turn report after every round and can reply with their next orders.",
+        role: "Sends turn reports and receipts, and hands replies to the Worker's email() handler, which seals the orders in them.",
         href: "https://developers.cloudflare.com/email-service/",
       },
       {
         name: "Queues",
         what: "A message queue between Workers, with batching and automatic retries.",
-        role: "Resolving a round puts one message per player on a queue, so sending reports never slows the round down.",
+        role: "Resolving a round puts one message per commander on a queue, so the round never waits for email, and a failed send is retried later.",
         href: "https://developers.cloudflare.com/queues/",
       },
       {
@@ -162,12 +162,25 @@ export const CHAPTERS: Chapter[] = [
         role: "A replay file for every finished match, ready to download or share.",
         href: "https://developers.cloudflare.com/r2/",
       },
+      {
+        name: "Rate Limiting",
+        what: "Counters your Worker can check, per key, in each Cloudflare location.",
+        role: "Each IP address can only make so many changes a minute, and costly ones like sign-ups count more. The real limits stay out of the code.",
+        href: "https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/",
+      },
     ],
+    tryIt:
+      "Sign up, then add and confirm your email address under Account. Create an online match with a 5-minute deadline and take the other seat in a private window. Seal orders in one window only and wait: the match's alarm resolves the round at the deadline, and the Signal log shows it. Reply to the turn report in your inbox with orders and watch the other window update. When the match ends, download its replay from R2.",
+    note: {
+      title: "What Chapter 4 fixes",
+      body: "Every seat still needs a person. A commander who stops replying holds every round until the match ends. Chapter 4 fills empty and abandoned seats with AI commanders.",
+    },
+    files: ["worker/match.ts", "worker/mail.ts", "worker/inbox.ts", "worker/orders-text.ts", "worker/archive.ts", "worker/limits.ts", "migrations/0002_email.sql"],
   },
   {
     n: 4,
     title: "AI commanders",
-    status: "planned",
+    status: "next",
     patch: "patch-04-navigator",
     summary: "Fill empty seats with AI commanders that read the board, negotiate with other players and write their own orders.",
     services: [

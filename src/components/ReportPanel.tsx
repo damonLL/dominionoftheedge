@@ -1,4 +1,5 @@
 import { FACTIONS, getSystem, type FactionId, type GameEvent, type RoundReport, type StarMap } from "../../engine";
+import type { ResolveCause } from "../../shared/match";
 import { usePalette } from "../prefs";
 import { FactionMark } from "./FactionMark";
 
@@ -10,7 +11,14 @@ const TONE_ICON: Record<string, { icon: string; label: string }> = {
   "": { icon: "→", label: "Movement" },
 };
 
-export function ReportPanel(props: { map: StarMap; report: RoundReport; finished: boolean; onNext: () => void }) {
+const CAUSE_NOTE: Record<ResolveCause, string> = {
+  orders: "All orders are now revealed on the map.",
+  // Chapter 3
+  deadline: "The deadline passed, so the round resolved with the orders that were in. Fleets without orders held.",
+  email: "The last orders arrived by email. All orders are now revealed on the map.",
+};
+
+export function ReportPanel(props: { map: StarMap; report: RoundReport; cause: ResolveCause | null; finished: boolean; onNext: () => void }) {
   const { map, report, finished, onNext } = props;
   const palette = usePalette();
   const name = (id: string) => getSystem(map, id)?.name ?? id;
@@ -68,7 +76,7 @@ export function ReportPanel(props: { map: StarMap; report: RoundReport; finished
     <div className="report">
       <div className="eyebrow">After-action report</div>
       <h2 className="report__title">Round {String(report.round).padStart(2, "0")}</h2>
-      <p className="report__sub">All orders are now revealed on the map.</p>
+      <p className="report__sub">{CAUSE_NOTE[props.cause ?? "orders"]}</p>
       <ul className="report__list">
         {all.length === 0 && <li className="report__line">Every fleet held position. A quiet round on the Rim.</li>}
         {all.map((l, i) => {

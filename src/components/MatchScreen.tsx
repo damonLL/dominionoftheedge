@@ -8,6 +8,7 @@ import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
 import { FactionMark } from "./FactionMark";
 import { GameScreen } from "./GameScreen";
+import { deadlineLength } from "./Deadline";
 
 type MatchProps = {
   map: StarMap;
@@ -100,6 +101,12 @@ function Lobby(props: { view: MatchView; connection: string; onQuit: () => void;
         <p className="lobby__text">
           Send this link to the other {open === 1 ? "commander" : `${open} commanders`}. The match starts as soon as every seat is taken.
         </p>
+        {view.deadline && (
+          <p className="lobby__text">
+            Each round lasts {deadlineLength(view.deadline.minutes)}, starting when the last seat is taken. Signed-in commanders with an
+            email address get a turn report every round.
+          </p>
+        )}
         <div className="lobby__share">
           <input className="lobby__link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} aria-label="Join link" />
           <button className="btn btn--primary" onClick={copy}>{copied ? "✓ Copied" : "Copy link"}</button>

@@ -6,6 +6,7 @@ import { api } from "../api";
 import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
 import { FactionMark } from "./FactionMark";
+import { deadlineLength } from "./Deadline";
 
 /** Shown when someone opens a /match/CODE link without a seat in this browser. */
 export function JoinScreen(props: { code: string; callsign: string | null; onJoined: (token: string) => void; onBack: () => void }) {
@@ -58,6 +59,12 @@ export function JoinScreen(props: { code: string; callsign: string | null; onJoi
         {lobby && open.length > 0 && (
           <>
             <p className="lobby__text">You've been invited to an online match. Pick an open seat and choose your name.</p>
+            {lobby.deadlineMinutes && (
+              <p className="lobby__text">
+                Played by mail: each round lasts {deadlineLength(lobby.deadlineMinutes)}. Sign up and add an email address to get a turn
+                report every round and reply with your orders.
+              </p>
+            )}
             <ul className="lobby__seats" role="radiogroup" aria-label="Seats">
               {lobby.seats.map((s) => (
                 <li key={s.faction}>

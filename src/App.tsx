@@ -12,15 +12,28 @@ import { DisplaySettings } from "./components/DisplaySettings";
 import { FieldManual } from "./components/FieldManual";
 import { SignUpDialog } from "./components/SignUpDialog";
 import { LeaderboardDialog } from "./components/LeaderboardDialog";
+import { AccountDialog } from "./components/AccountDialog";
+import { PrivacyDialog } from "./components/PrivacyDialog";
+import { EmailLinkScreen } from "./components/EmailLinkScreen";
+import { OPEN_PRIVACY } from "./components/About";
 
 type Screen =
   | { kind: "title" }
   | { kind: "setup" }
   | { kind: "join"; code: string }
-  | { kind: "match"; code: string; seat: SavedSeat };
+  | { kind: "match"; code: string; seat: SavedSeat }
+  | { kind: "email"; link: "confirm" | "stop"; token: string };
 
-/** /match/CODE opens that match: your seat if this browser has one, otherwise the join screen. */
+type Dialog = "signup" | "leaderboard" | "account" | "privacy";
+
+/**
+ * /match/CODE opens that match: your seat if this browser has one, otherwise the join screen.
+ * Chapter 3: /email/confirm and /email/stop are the links in emails, and /privacy opens the privacy note.
+ */
 function screenFromUrl(): Screen {
+  const link = location.pathname.match(/^\/email\/(confirm|stop)\/?$/);
+  const token = new URLSearchParams(location.search).get("token");
+  if (link && token) return { kind: "email", link: link[1] as "confirm" | "stop", token };
   const m = location.pathname.match(/^\/match\/([A-Za-z0-9]{6})\/?$/);
   if (!m) return { kind: "title" };
   const code = m[1]!.toUpperCase();
@@ -41,12 +54,23 @@ export function App() {
   const openDisplay = () => setShowDisplay(true);
   // Which chapter the Field Manual is open at, or null when it's closed.
   const [manual, setManual] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<"signup" | "leaderboard" | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(() => (location.pathname === "/privacy" ? "privacy" : null));
   const account = useAccount();
   const siteKey = account.turnstileSiteKey;
   const openSignUp = siteKey && !account.player ? () => setDialog("signup") : null;
   const openLeaderboard = () => setDialog("leaderboard");
-  const closeDialog = useCallback(() => setDialog(null), []);
+  const openAccount = () => setDialog("account");
+  const openPrivacy = useCallback(() => setDialog("privacy"), []);
+  const closeDialog = useCallback(() => {
+    setDialog(null);
+    if (location.pathname === "/privacy") go("/");
+  }, []);
+
+  // The Privacy link in every footer asks for the dialog with an event, so it opens over whatever screen you're on.
+  useEffect(() => {
+    window.addEventListener(OPEN_PRIVACY, openPrivacy);
+    return () => window.removeEventListener(OPEN_PRIVACY, openPrivacy);
+  }, [openPrivacy]);
 
   // React's StrictMode runs effects twice in development; only load once.
   const loaded = useRef(false);
@@ -79,6 +103,7 @@ export function App() {
       maxRounds: r.maxRounds,
       commanders: online ? { [r.creatorFaction]: r.commanders[r.creatorFaction] } : r.commanders,
       creatorFaction: online ? r.creatorFaction : undefined,
+      deadlineMinutes: online && r.deadlineMinutes ? r.deadlineMinutes : undefined,
     });
     const seat: SavedSeat = { token: res.token, play: r.mode };
     seats.set(res.code, seat);
@@ -104,6 +129,18 @@ export function App() {
           onManual={setManual}
           onSignUp={openSignUp}
           onLeaderboard={openLeaderboard}
+          onAccount={openAccount}
+        />
+      )}
+      {screen.kind === "email" && (
+        <EmailLinkScreen
+          kind={screen.link}
+          token={screen.token}
+          onPrivacy={openPrivacy}
+          onDone={() => {
+            go("/");
+            setScreen({ kind: "title" });
+          }}
         />
       )}
       {screen.kind === "setup" && (
@@ -146,6 +183,8 @@ export function App() {
       {manual !== null && <FieldManual initial={manual} onClose={closeManual} />}
       {dialog === "signup" && siteKey && <SignUpDialog siteKey={siteKey} onClose={closeDialog} />}
       {dialog === "leaderboard" && <LeaderboardDialog onClose={closeDialog} onSignUp={openSignUp} />}
+      {dialog === "account" && <AccountDialog onClose={closeDialog} onPrivacy={openPrivacy} />}
+      {dialog === "privacy" && <PrivacyDialog onClose={closeDialog} />}
       {mapError && (
         <div className="toast toast--fixed" role="alert">
           <strong>Couldn't reach the Worker.</strong> {mapError}

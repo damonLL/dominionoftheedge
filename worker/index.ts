@@ -4,6 +4,8 @@
 // From Chapter 1 every match lives in its own Durable Object (worker/match.ts).
 // Chapter 2 adds players and history in D1, maps and the leaderboard in KV,
 // and Turnstile on sign-up. The Worker validates requests and forwards them.
+// Chapter 3 adds email addresses, replays from R2, rate limits, and two more
+// handlers next to fetch: queue() sends email, and email() takes emailed orders.
 
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -11,10 +13,13 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { FACTIONS } from "../engine";
-import { createMatchSchema, joinSchema, signUpSchema } from "./schemas";
+import { confirmEmailSchema, createMatchSchema, joinSchema, setEmailSchema, signUpSchema } from "./schemas";
 import { Tracer } from "./trace";
 import type { RpcResult } from "./match";
 import type {
+  ConfirmEmailResponse,
+  DoneResponse,
+  EmailResponse,
   HistoryEntry,
   HistoryResponse,
   Leaderboard,
@@ -27,7 +32,12 @@ import type {
 } from "../shared/api";
 import { DEFAULT_MAP, loadMap } from "./maps";
 import { LEADERBOARD_KEY } from "./history";
-import { SESSION_COOKIE, SESSION_MAX_AGE, SignUpError, checkCallsign, endSession, playerForSession, signUp, verifyTurnstile } from "./players";
+import { SESSION_COOKIE, SESSION_MAX_AGE, SignUpError, checkCallsign, deletePlayer, endSession, playerForSession, signUp, verifyTurnstile } from "./players";
+import { AddressError, confirmEmail, emailStatus, removeEmail, setEmail, unsubscribe } from "./addresses";
+import { replayKey } from "./archive";
+import { receiveOrders } from "./inbox";
+import { withinApiLimit } from "./limits";
+import { deliverMail, type MailMessage } from "./mail";
 import { SQL } from "./sql";
 import { MATCH_CODE, type CreateMatchResponse, type JoinResponse, type LobbyResponse } from "../shared/match";
 
@@ -44,6 +54,20 @@ app.use("*", async (c, next) => {
   c.set("trace", trace);
   await next();
 });
+
+// #region snippet:worker-limit
+// Chapter 3: anything that changes something counts against the caller's IP address.
+// Reads aren't counted here: the zone's WAF rate limiting rule covers floods of those.
+app.use("*", async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  const ip = c.req.header("CF-Connecting-IP") ?? "local";
+  if (!(await withinApiLimit(c.env, ip, c.req.method, c.req.path, c.get("trace")))) {
+    c.header("Retry-After", "60");
+    return c.json({ error: "Too many requests from your address. Wait a minute and try again." }, 429);
+  }
+  await next();
+});
+// #endregion
 
 // Never read an unbounded body into memory.
 app.use(
@@ -78,7 +102,8 @@ app.post("/matches", async (c) => {
     const code = newCode();
     // getByName always reaches the same object for the same name, from anywhere in the world.
     const stub = c.env.MATCH.getByName(code);
-    const res = await trace.timeAsync("Durable Object", `Called match ${code}`, async () => await stub.create(body, code, map, player), (r) =>
+    const origin = new URL(c.req.url).origin;
+    const res = await trace.timeAsync("Durable Object", `Called match ${code}`, async () => await stub.create(body, code, map, player, origin), (r) =>
       r.ok ? "RPC: create()" : r.error,
     );
     if (res.ok) {
@@ -140,7 +165,9 @@ app.get("/me", async (c) => {
   const player = await playerForSession(c.env, getCookie(c, SESSION_COOKIE), trace);
   c.header("Cache-Control", "private, no-store");
   const turnstileSiteKey = c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET_KEY ? c.env.TURNSTILE_SITE_KEY : null;
-  return c.json({ player, turnstileSiteKey, trace: trace.finish() } satisfies MeResponse);
+  const mail = Boolean(c.env.EMAIL_DOMAIN);
+  const email = player && mail ? await emailStatus(c.env, player.id, trace) : null;
+  return c.json({ player, turnstileSiteKey, mail, email, trace: trace.finish() } satisfies MeResponse);
 });
 
 // #region snippet:worker-signup
@@ -158,7 +185,7 @@ app.post("/players", async (c) => {
 
   try {
     const ip = c.req.header("CF-Connecting-IP") ?? null;
-    await trace.timeAsync("Turnstile", "Verified the Turnstile token", () => verifyTurnstile(c.env, body.turnstile, ip, new URL(c.req.url).hostname), () =>
+    await trace.timeAsync("Turnstile", "Verified the Turnstile token", () => verifyTurnstile(c.env, body.turnstile, ip, new URL(c.req.url).hostname, "signup"), () =>
       "siteverify accepted it",
     );
     const { player, token } = await trace.timeAsync("D1", "Created the player and a session", () => signUp(c.env, check.callsign, check.key), () =>
@@ -220,6 +247,96 @@ app.get("/me/matches", async (c) => {
   return c.json({ matches, trace: trace.finish() } satisfies HistoryResponse);
 });
 
+// --- Chapter 3: email, your data and replays ----------------------------------
+
+async function signedInPlayer(c: Context<AppEnv>) {
+  const player = await playerForSession(c.env, getCookie(c, SESSION_COOKIE), c.get("trace"));
+  if (!player) throw new HTTPException(401, { message: "Sign in first" });
+  return player;
+}
+
+// #region snippet:worker-email
+// Add or change your address. Turnstile again, because each request sends an email to
+// whatever address was typed, and a script must not be able to use the game to do that.
+app.post("/me/email", async (c) => {
+  const trace = c.get("trace");
+  if (!c.env.EMAIL_DOMAIN) throw new HTTPException(503, { message: "This server doesn't send email" });
+  if (!c.env.TURNSTILE_SECRET_KEY) throw new HTTPException(503, { message: "Adding an address needs Turnstile keys on this server" });
+  const player = await signedInPlayer(c);
+  const body = await parseBody(c.req.raw, setEmailSchema);
+  try {
+    const ip = c.req.header("CF-Connecting-IP") ?? null;
+    await trace.timeAsync("Turnstile", "Verified the Turnstile token", () => verifyTurnstile(c.env, body.turnstile, ip, new URL(c.req.url).hostname, "email"), () =>
+      "siteverify accepted it",
+    );
+    const email = await setEmail(c.env, player, body.email, new URL(c.req.url).origin, trace);
+    log({ event: "email_added", player: player.id });
+    return c.json({ email, trace: trace.finish() } satisfies EmailResponse);
+  } catch (err) {
+    if (err instanceof SignUpError || err instanceof AddressError) throw new HTTPException(err.status, { message: err.message });
+    throw err;
+  }
+});
+// #endregion
+
+app.delete("/me/email", async (c) => {
+  const trace = c.get("trace");
+  const player = await signedInPlayer(c);
+  await removeEmail(c.env, player.id, trace);
+  return c.json({ email: null, trace: trace.finish() } satisfies EmailResponse);
+});
+
+// From the link in the confirmation email. The token is the proof, so no session is needed:
+// the link may be opened on a phone that was never signed in.
+app.post("/email/confirm", async (c) => {
+  const trace = c.get("trace");
+  const body = await parseBody(c.req.raw, confirmEmailSchema);
+  try {
+    const address = await confirmEmail(c.env, body.token, trace);
+    return c.json({ address, trace: trace.finish() } satisfies ConfirmEmailResponse);
+  } catch (err) {
+    if (err instanceof AddressError) throw new HTTPException(err.status, { message: err.message });
+    throw err;
+  }
+});
+
+// The unsubscribe link in every email, and mail apps' one-click unsubscribe button (RFC 8058),
+// which POSTs here with no cookies and a form body we don't need to read.
+app.post("/email/unsubscribe", async (c) => {
+  const trace = c.get("trace");
+  const token = c.req.query("token") ?? "";
+  if (token.length < 20 || token.length > 100) throw new HTTPException(400, { message: "That unsubscribe link is incomplete" });
+  const removed = await unsubscribe(c.env, token, trace);
+  log({ event: "email_unsubscribed", removed });
+  return c.json({ trace: trace.finish() } satisfies DoneResponse);
+});
+
+// #region snippet:worker-delete-player
+app.delete("/me", async (c) => {
+  const trace = c.get("trace");
+  const player = await signedInPlayer(c);
+  await deletePlayer(c.env, player.id, trace);
+  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });
+  trace.step("Worker", "Cleared the session cookie");
+  log({ event: "player_deleted", player: player.id });
+  return c.json({ trace: trace.finish() } satisfies DoneResponse);
+});
+// #endregion
+
+// #region snippet:worker-replay
+// A finished match's replay, straight from R2. onlyIf passes the browser's If-None-Match
+// header to R2, so a file the browser already has comes back as a 304 with no body.
+app.get("/matches/:code/replay", async (c) => {
+  const code = matchCode(c.req.param("code"));
+  const object = await c.env.ARCHIVE.get(replayKey(code), { onlyIf: c.req.raw.headers });
+  if (!object) throw new HTTPException(404, { message: `No replay for match ${code}. Replays are stored when a match ends.` });
+  const headers = new Headers({ "Cache-Control": "public, max-age=3600", ETag: object.httpEtag });
+  object.writeHttpMetadata(headers);
+  if (!("body" in object)) return new Response(null, { status: 304, headers });
+  return new Response(object.body, { headers });
+});
+// #endregion
+
 app.notFound((c) => c.json({ error: `No API route for ${c.req.method} ${c.req.path}` }, 404));
 
 app.onError((err, c) => {
@@ -262,4 +379,11 @@ function log(fields: Record<string, unknown>): void {
   console.log(JSON.stringify(fields));
 }
 
-export default app;
+// #region snippet:worker-handlers
+// One Worker, three entry points: HTTP requests, batches from the mail queue, and incoming email.
+export default {
+  fetch: app.fetch,
+  queue: deliverMail,
+  email: receiveOrders,
+} satisfies ExportedHandler<Env, MailMessage>;
+// #endregion

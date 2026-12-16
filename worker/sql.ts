@@ -22,8 +22,11 @@ export const SQL = {
   insertMatch: `
     INSERT INTO matches (code, map_id, rounds, finished_at) VALUES (?1, ?2, ?3, ?4)
     ON CONFLICT (code) DO NOTHING`,
+  // Chapter 3: a player can delete themselves mid-match, so only insert players that still exist.
+  // Otherwise the foreign key would fail the whole batch, and every retry with it.
   insertMatchPlayer: `
-    INSERT INTO match_players (match_code, player_id, faction, result, worlds) VALUES (?1, ?2, ?3, ?4, ?5)
+    INSERT INTO match_players (match_code, player_id, faction, result, worlds)
+    SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2)
     ON CONFLICT (match_code, player_id) DO NOTHING`,
   // #endregion
 
@@ -50,5 +53,35 @@ export const SQL = {
     WHERE mp.player_id = ?1
     ORDER BY m.finished_at DESC
     LIMIT 20`,
+  // #endregion
+
+  // --- Chapter 3: email addresses and deleting a player ---------------------------
+
+  // #region snippet:sql-set-email
+  // One statement both saves the address and enforces the wait between confirmation emails:
+  // the update only happens if the last one went out before ?6. Zero rows changed means "too soon".
+  setEmail: `
+    INSERT INTO emails (player_id, address, confirmed_at, confirm_hash, sent_at, unsubscribe_token)
+    VALUES (?1, ?2, NULL, ?3, ?4, ?5)
+    ON CONFLICT (player_id) DO UPDATE SET
+      address = excluded.address, confirmed_at = NULL, confirm_hash = excluded.confirm_hash,
+      sent_at = excluded.sent_at, unsubscribe_token = excluded.unsubscribe_token
+    WHERE emails.sent_at <= ?6`,
+  // #endregion
+  confirmEmail: `
+    UPDATE emails SET confirmed_at = ?2, confirm_hash = NULL
+    WHERE confirm_hash = ?1 AND sent_at > ?3
+    RETURNING address`,
+  emailStatus: "SELECT address, confirmed_at AS confirmedAt, sent_at AS sentAt FROM emails WHERE player_id = ?1",
+  deliverableEmail: "SELECT address, unsubscribe_token AS unsubscribeToken FROM emails WHERE player_id = ?1 AND confirmed_at IS NOT NULL",
+  confirmedSender: "SELECT 1 AS ok FROM emails WHERE player_id = ?1 AND address = ?2 AND confirmed_at IS NOT NULL",
+  deleteEmail: "DELETE FROM emails WHERE player_id = ?1",
+  unsubscribe: "DELETE FROM emails WHERE unsubscribe_token = ?1 RETURNING player_id",
+
+  // #region snippet:sql-delete-player
+  // Sessions and the email address go with the player (ON DELETE CASCADE). Results don't
+  // cascade, on purpose, so deleting them is a separate statement in the same batch.
+  deletePlayerResults: "DELETE FROM match_players WHERE player_id = ?1",
+  deletePlayer: "DELETE FROM players WHERE id = ?1",
   // #endregion
 } as const;

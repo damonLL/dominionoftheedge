@@ -87,3 +87,77 @@ describe("D1 schema and queries", () => {
     expect(JSON.parse(rows[0]!.others as string)).toEqual([{ callsign: "Kite", faction: "ultraviolet", result: "win" }]);
   });
 });
+
+describe("Chapter 3: email addresses and deleting a player", () => {
+  const COOLDOWN = 600;
+  // setEmail's ?6 is "now minus the cooldown": the update only happens if the last email went out before it.
+  const setEmail = (id: string, address: string, hash: string, now: number, unsub = `u-${hash}`) =>
+    run(SQL.setEmail, id, address, hash, now, unsub, now - COOLDOWN).changes;
+
+  it("saves an address unconfirmed, and confirms it once with the link's hash", () => {
+    player("p1", "Nova");
+    expect(setEmail("p1", "nova@example.test", "h1", 1000)).toBe(1);
+    expect(db.prepare(SQL.emailStatus).get("p1")).toEqual({ address: "nova@example.test", confirmedAt: null, sentAt: 1000 });
+    expect(db.prepare(SQL.deliverableEmail).get("p1")).toBeUndefined();
+
+    expect(db.prepare(SQL.confirmEmail).get("h1", 1100, 0)).toEqual({ address: "nova@example.test" });
+    expect(db.prepare(SQL.deliverableEmail).get("p1")).toEqual({ address: "nova@example.test", unsubscribeToken: "u-h1" });
+    // The hash is cleared, so the same link can't be used again.
+    expect(db.prepare(SQL.confirmEmail).get("h1", 1200, 0)).toBeUndefined();
+  });
+
+  it("won't confirm with a link older than its time limit", () => {
+    player("p1", "Nova");
+    setEmail("p1", "nova@example.test", "h1", 1000);
+    // ?3 is "now minus a day": links sent at or before it have expired.
+    expect(db.prepare(SQL.confirmEmail).get("h1", 5000, 1000)).toBeUndefined();
+  });
+
+  it("allows one confirmation email per cooldown, and a new address starts unconfirmed", () => {
+    player("p1", "Nova");
+    setEmail("p1", "nova@example.test", "h1", 1000);
+    db.prepare(SQL.confirmEmail).get("h1", 1100, 0);
+    expect(setEmail("p1", "other@example.test", "h2", 1000 + COOLDOWN - 1)).toBe(0);
+    expect(db.prepare(SQL.emailStatus).get("p1")).toMatchObject({ address: "nova@example.test" });
+    expect(setEmail("p1", "other@example.test", "h2", 1000 + COOLDOWN)).toBe(1);
+    expect(db.prepare(SQL.emailStatus).get("p1")).toEqual({ address: "other@example.test", confirmedAt: null, sentAt: 1600 });
+  });
+
+  it("only accepts orders from the confirmed address", () => {
+    player("p1", "Nova");
+    setEmail("p1", "nova@example.test", "h1", 1000);
+    expect(db.prepare(SQL.confirmedSender).get("p1", "nova@example.test")).toBeUndefined();
+    db.prepare(SQL.confirmEmail).get("h1", 1100, 0);
+    expect(db.prepare(SQL.confirmedSender).get("p1", "nova@example.test")).toEqual({ ok: 1 });
+    expect(db.prepare(SQL.confirmedSender).get("p1", "someone@example.test")).toBeUndefined();
+  });
+
+  it("removes the address with its unsubscribe token, once", () => {
+    player("p1", "Nova");
+    setEmail("p1", "nova@example.test", "h1", 1000, "stop-me");
+    expect(db.prepare(SQL.unsubscribe).get("stop-me")).toEqual({ player_id: "p1" });
+    expect(db.prepare(SQL.unsubscribe).get("stop-me")).toBeUndefined();
+    expect(db.prepare(SQL.emailStatus).get("p1")).toBeUndefined();
+  });
+
+  it("deletes a player with their results, sessions and address, and leaves everyone else's", () => {
+    player("p1", "Nova");
+    player("p2", "Kite");
+    run(SQL.insertSession, "hash-1", "p1", 1);
+    setEmail("p1", "nova@example.test", "h1", 1000);
+    finished("AAAAAA", 1, [["p1", "solar", "win"], ["p2", "cobalt", "loss"]]);
+    // Results don't cascade, so deleting the player alone fails, which is why both run in one batch.
+    expect(() => run(SQL.deletePlayer, "p1")).toThrow(/FOREIGN KEY/);
+    run(SQL.deletePlayerResults, "p1");
+    run(SQL.deletePlayer, "p1");
+    expect(all("SELECT COUNT(*) AS n FROM sessions")).toEqual([{ n: 0 }]);
+    expect(all("SELECT COUNT(*) AS n FROM emails")).toEqual([{ n: 0 }]);
+    expect(all(SQL.leaderboard)).toEqual([{ callsign: "Kite", games: 1, wins: 0, draws: 0 }]);
+  });
+
+  it("skips the result of a player deleted mid-match instead of failing the whole record", () => {
+    player("p2", "Kite");
+    finished("AAAAAA", 1, [["p1", "solar", "win"], ["p2", "cobalt", "loss"]]);
+    expect(all("SELECT player_id FROM match_players")).toEqual([{ player_id: "p2" }]);
+  });
+});

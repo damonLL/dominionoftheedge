@@ -40,6 +40,16 @@ export interface MatchView {
   yourOrders: Submissions;
   /** The most recent resolution, for the round report. */
   last: { report: RoundReport; previous: GameState } | null;
+  /** Chapter 3: the round deadline, or null when rounds wait for every commander. */
+  deadline: Deadline | null;
+  /** Chapter 3: a replay of this finished match is stored in R2. */
+  replay: boolean;
+}
+
+/** Chapter 3. `at` is when the current round resolves (ms since epoch), null until every seat is taken. */
+export interface Deadline {
+  minutes: number;
+  at: number | null;
 }
 
 /** Public information about a match, for the join screen. No secrets. */
@@ -50,6 +60,8 @@ export interface LobbyView {
   round: number;
   maxRounds: number;
   seats: { faction: FactionId; commander: string; claimed: boolean; signedIn: boolean }[];
+  /** Chapter 3: minutes each round lasts, or null for no deadline. */
+  deadlineMinutes: number | null;
 }
 
 export interface CreateMatchRequest {
@@ -59,6 +71,8 @@ export interface CreateMatchRequest {
   commanders: Partial<Record<FactionId, string>>;
   /** Online matches only: the seat the creator takes. */
   creatorFaction?: FactionId;
+  /** Chapter 3, online matches only: how long each round lasts. Without it, rounds wait for everyone. */
+  deadlineMinutes?: number;
 }
 
 export interface CreateMatchResponse {
@@ -99,10 +113,32 @@ export type ServerMessage =
       map?: StarMap;
       trace: ServerTrace;
     }
-  | { type: "resolved"; view: MatchView; trace: ServerTrace }
+  | { type: "resolved"; view: MatchView; cause: ResolveCause; trace: ServerTrace }
   | { type: "error"; message: string; trace: ServerTrace };
 
-export type ViewReason = "welcome" | "joined" | "presence" | "locked" | "unlocked";
+/** "email": a commander sealed their orders by replying to a turn report (Chapter 3). */
+export type ViewReason = "welcome" | "joined" | "presence" | "locked" | "unlocked" | "email";
+
+/** What made a round resolve: the last orders arriving, its deadline passing (an alarm), or the last orders arriving by email. */
+export type ResolveCause = "orders" | "deadline" | "email";
+
+/** Chapter 3: the file stored in R2 when a match ends. Everything needed to replay it, and no tokens or player IDs. */
+export interface Replay {
+  format: "dominion-of-the-edge/replay";
+  version: 1;
+  code: string;
+  mode: MatchMode;
+  createdAt: number;
+  finishedAt: number;
+  deadlineMinutes: number | null;
+  map: StarMap;
+  seats: { faction: FactionId; commander: string }[];
+  /** The board before round 1. Null for matches started before Chapter 3, which didn't keep it. */
+  initial: GameState | null;
+  /** Every round's orders and what happened. Matches started before Chapter 3 only have the last one. */
+  rounds: RoundReport[];
+  final: GameState;
+}
 
 export const MATCH_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 

@@ -1,5 +1,5 @@
 // Send messages to a match over its WebSocket and print what comes back.
-// Used by the exercises in docs/01-online-matches.md and docs/02-players-and-data.md.
+// Used by the exercises in docs/01-online-matches.md, docs/02-players-and-data.md and docs/03-play-by-mail.md.
 //
 //   node scripts/ws.mjs <base-url> <code> <token> ['<json message>' ...]
 //

@@ -30,6 +30,8 @@ const denylist = existsSync(".public-denylist")
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l && !l.startsWith("#"))
+      // Matched without regard to case, so "Smith" also catches "smith@example.com".
+      .map((l) => l.toLowerCase())
   : [];
 
 const mask = (s) => (s.length <= 8 ? "****" : `${s.slice(0, 6)}…(${s.length} chars)`);
@@ -39,10 +41,11 @@ function scan(label, file, text) {
   const isConfig = /(^|\/)wrangler\.(jsonc?|toml)$/.test(file);
   const rules = file === SELF ? [] : isConfig ? [...RULES, ...CONFIG_RULES] : RULES;
   text.split("\n").forEach((line, i) => {
+    const lower = line.toLowerCase();
     for (const rule of rules) {
       for (const m of line.matchAll(rule.re)) findings.push(`${label}:${i + 1}  ${rule.name}  ${mask(m[0])}`);
     }
-    for (const s of denylist) if (line.includes(s)) findings.push(`${label}:${i + 1}  listed in .public-denylist  ${mask(s)}`);
+    for (const s of denylist) if (lower.includes(s)) findings.push(`${label}:${i + 1}  listed in .public-denylist  ${mask(s)}`);
   });
 }
 

@@ -1,6 +1,9 @@
-// Loads Cloudflare Turnstile only when someone opens the sign-up form, and renders
-// it explicitly so React decides when the widget appears and goes away.
+// Loads Cloudflare Turnstile only when someone opens a form that needs it (sign-up,
+// and adding an email address from Chapter 3), and renders it explicitly so React
+// decides when the widget appears and goes away.
 // https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/
+
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface TurnstileOptions {
   sitekey: string;
@@ -45,4 +48,56 @@ export function loadTurnstile(): Promise<Turnstile> {
     document.head.appendChild(script);
   });
   return loading;
+}
+
+/** The widget for one form: where to draw it, the token once it has one, and a way to get a fresh one. */
+export function useTurnstile(siteKey: string, action: "signup" | "email") {
+  const box = useRef<HTMLDivElement>(null);
+  const widget = useRef<{ ts: Turnstile; id: string } | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // #region snippet:client-turnstile
+  // Draw the widget when the form opens and remove it when it closes. The action comes
+  // back from siteverify, so the Worker can tell this form's tokens from any other's.
+  useEffect(() => {
+    let cancelled = false;
+    loadTurnstile().then(
+      (ts) => {
+        if (cancelled || !box.current) return;
+        const id = ts.render(box.current, {
+          sitekey: siteKey,
+          action,
+          theme: "dark",
+          size: "flexible",
+          callback: (t) => {
+            setToken(t);
+            setError(null);
+          },
+          "expired-callback": () => setToken(null),
+          "error-callback": (code) => {
+            setToken(null);
+            setError(`Turnstile couldn't run (error ${code}). Reload the page and try again.`);
+            return true;
+          },
+        });
+        widget.current = { ts, id };
+      },
+      (err: unknown) => !cancelled && setError(err instanceof Error ? err.message : String(err)),
+    );
+    return () => {
+      cancelled = true;
+      if (widget.current) widget.current.ts.remove(widget.current.id);
+      widget.current = null;
+    };
+  }, [siteKey, action]);
+  // #endregion
+
+  /** A token can be redeemed once, so any failed attempt needs a fresh one. */
+  const reset = useCallback(() => {
+    setToken(null);
+    if (widget.current) widget.current.ts.reset(widget.current.id);
+  }, []);
+
+  return { box, token, error, reset };
 }

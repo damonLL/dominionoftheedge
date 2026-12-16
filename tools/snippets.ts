@@ -26,6 +26,7 @@ export interface Snippet {
 export const SNIPPET_FILES = [
   "wrangler.jsonc",
   "migrations/0001_players_and_history.sql",
+  "migrations/0002_email.sql",
   "worker/index.ts",
   "worker/match.ts",
   "worker/match-logic.ts",
@@ -34,9 +35,16 @@ export const SNIPPET_FILES = [
   "worker/history.ts",
   "worker/maps.ts",
   "worker/sql.ts",
+  "worker/limits.ts",
+  "worker/addresses.ts",
+  "worker/mail.ts",
+  "worker/reports.ts",
+  "worker/inbox.ts",
+  "worker/orders-text.ts",
+  "worker/archive.ts",
   "src/api.ts",
   "src/match-client.ts",
-  "src/components/SignUpDialog.tsx",
+  "src/turnstile.ts",
 ];
 
 // `//` comments in TypeScript and JSONC, `--` comments in SQL.

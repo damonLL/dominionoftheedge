@@ -15,6 +15,13 @@ export const SERVICE_CLASS: Record<string, string> = {
   D1: "svc--d1",
   KV: "svc--kv",
   Turnstile: "svc--turnstile",
+  // Chapter 3
+  Alarm: "svc--alarm",
+  Queues: "svc--queues",
+  "Email Routing": "svc--email",
+  "Email Service": "svc--email",
+  R2: "svc--r2",
+  "Rate limit": "svc--limit",
 };
 
 const BROWSER_STEP: Record<string, string> = {
@@ -23,13 +30,16 @@ const BROWSER_STEP: Record<string, string> = {
   unlock: "Sent an unlock on the WebSocket",
   resolved: "Received the round's result",
   update: "Received a message it didn't ask for",
+  deadline: "Received the result of a round its deadline ended",
+  email: "Heard that a commander sealed orders by email",
 };
 
 /** Which lesson explains this entry. Match codes in paths become :code. */
 export function lessonFor(entry: TraceEntry): Lesson | undefined {
   if (entry.method === "WS") return LESSONS[`WS ${entry.path}`];
   if (!entry.server && entry.steps.length > 0) return LESSONS.page;
-  return LESSONS[`${entry.method} ${entry.path.replace(/^\/api\/matches\/[A-Za-z0-9]{6}/, "/api/matches/:code")}`];
+  const path = entry.path.split("?")[0]!.replace(/^\/api\/matches\/[A-Za-z0-9]{6}/, "/api/matches/:code");
+  return LESSONS[`${entry.method} ${path}`];
 }
 
 /** The lesson's hops for this entry: an `ifUsed` hop is a plain stop only if the trace shows that service working. */
@@ -42,7 +52,8 @@ export function resolveHops(lesson: Lesson, entry: TraceEntry): Exclude<Hop, { i
 
 const isWs = (entry: TraceEntry) => entry.method === "WS";
 /** Pushed messages have no round trip to measure. */
-export const isPush = (entry: TraceEntry) => isWs(entry) && (entry.path === "update" || (entry.path === "resolved" && !entry.sent));
+export const isPush = (entry: TraceEntry) =>
+  isWs(entry) && (entry.path === "update" || entry.path === "email" || ((entry.path === "resolved" || entry.path === "deadline") && !entry.sent));
 
 export function timing(entry: TraceEntry): string {
   return isPush(entry) ? "push" : `${Math.round(entry.clientMs)} ms`;

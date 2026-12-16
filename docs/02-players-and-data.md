@@ -310,4 +310,4 @@ Sign-ups and recorded matches log structured JSON (`player_signed_up`, `match_re
 
 ## Next
 
-[Chapter 3: Play by mail](README.md#chapters) gives each round a deadline, so one commander who never comes back can't stall a match. It adds Durable Object alarms, turn reports by email, Queues and replay files in R2.
+[Chapter 3: Play by mail](03-play-by-mail.md) gives each round a deadline, so one commander who never comes back can't stall a match. It adds Durable Object alarms, turn reports by email, Queues and replay files in R2.

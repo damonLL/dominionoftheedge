@@ -13,6 +13,8 @@ export function TitleScreen(props: {
   /** Null when sign-up is off on this server. */
   onSignUp: (() => void) | null;
   onLeaderboard: () => void;
+  /** Chapter 3: email address and deleting your player. */
+  onAccount: () => void;
   ready: boolean;
 }) {
   const art = artUrl("00-style-anchor");
@@ -47,7 +49,7 @@ export function TitleScreen(props: {
           <button className="btn btn--ghost btn--large" onClick={props.onRules}>Rules briefing</button>
           <button className="btn btn--ghost btn--large" onClick={props.onDisplay}>Display</button>
         </div>
-        <AccountBar onSignUp={props.onSignUp} onLeaderboard={props.onLeaderboard} />
+        <AccountBar onSignUp={props.onSignUp} onLeaderboard={props.onLeaderboard} onAccount={props.onAccount} />
         <UnofficialNotice />
       </section>
 
@@ -76,7 +78,7 @@ export function TitleScreen(props: {
 }
 
 /** Chapter 2: who you're playing as, the leaderboard and signing up or out. */
-function AccountBar(props: { onSignUp: (() => void) | null; onLeaderboard: () => void }) {
+function AccountBar(props: { onSignUp: (() => void) | null; onLeaderboard: () => void; onAccount: () => void }) {
   const account = useAccount();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +128,7 @@ function AccountBar(props: { onSignUp: (() => void) | null; onLeaderboard: () =>
             Signed in as <strong>{callsign}</strong>
           </span>
           <button className="btn btn--ghost btn--small" onClick={props.onLeaderboard}>Leaderboard</button>
+          <button className="btn btn--ghost btn--small" onClick={props.onAccount}>Account</button>
           <button ref={signOutButton} className="btn btn--ghost btn--small" onClick={() => setConfirming(true)}>
             Sign out
           </button>

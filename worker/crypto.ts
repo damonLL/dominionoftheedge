@@ -13,3 +13,23 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 // #endregion
+
+/**
+ * Chapter 3: 20 random bytes as 32 lower-case base32 characters, for reply addresses.
+ * Lower case because some mail servers change the case of an address.
+ */
+export function mailToken(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of crypto.getRandomValues(new Uint8Array(20))) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return out;
+}

@@ -6,6 +6,7 @@
 
 import type { Player } from "../shared/api";
 import { randomToken, sha256 } from "./crypto";
+import { publishLeaderboard } from "./history";
 import { SQL } from "./sql";
 import type { Tracer } from "./trace";
 
@@ -25,6 +26,7 @@ export function checkCallsign(raw: string): CallsignCheck {
   return { ok: true, callsign, key: callsign.toLowerCase() };
 }
 
+/** Thrown by sign-up and by Turnstile checks. */
 export class SignUpError extends Error {
   constructor(
     message: string,
@@ -46,9 +48,10 @@ interface SiteverifyResult {
 /**
  * Asks Turnstile whether the token from the browser is real. The widget in the
  * browser proves nothing on its own: only this server-side check does. Tokens
- * last five minutes and can be redeemed once.
+ * last five minutes and can be redeemed once. `action` names the form the widget
+ * was drawn in: "signup", or "email" for adding an email address (Chapter 3).
  */
-export async function verifyTurnstile(env: Env, token: string, ip: string | null, hostname: string): Promise<void> {
+export async function verifyTurnstile(env: Env, token: string, ip: string | null, hostname: string, action: "signup" | "email"): Promise<void> {
   let result: SiteverifyResult;
   try {
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -67,7 +70,7 @@ export async function verifyTurnstile(env: Env, token: string, ip: string | null
     throw new SignUpError(`The Turnstile check failed (${(result["error-codes"] ?? []).join(", ") || "no reason given"})`, 403);
   }
   // Real tokens also say which form and which site they were issued for. Test keys don't.
-  if (!result.metadata?.result_with_testing_key && (result.action !== "signup" || result.hostname !== hostname)) {
+  if (!result.metadata?.result_with_testing_key && (result.action !== action || result.hostname !== hostname)) {
     throw new SignUpError("That Turnstile token was issued for a different form or site", 403);
   }
 }
@@ -117,3 +120,19 @@ export async function endSession(env: Env, token: string, trace: Tracer): Promis
     r.meta.changes ? "1 row" : "it was already gone",
   );
 }
+
+// #region snippet:delete-player
+/**
+ * Chapter 3: deletes a player and everything kept about them in D1. One batch, so
+ * it all goes or none of it does. The leaderboard in KV is republished without them.
+ */
+export async function deletePlayer(env: Env, playerId: string, trace: Tracer): Promise<void> {
+  await trace.timeAsync(
+    "D1",
+    "Deleted the player, their results, sessions and email address",
+    () => env.DB.batch([env.DB.prepare(SQL.deletePlayerResults).bind(playerId), env.DB.prepare(SQL.deletePlayer).bind(playerId)]),
+    () => "one batch",
+  );
+  await publishLeaderboard(env, trace);
+}
+// #endregion

@@ -25,6 +25,8 @@ export const createMatchSchema = z
     maxRounds: z.int().min(2).max(50).optional(),
     commanders: z.partialRecord(factionId, commander).default({}),
     creatorFaction: factionId.optional(),
+    // Chapter 3: from one minute (to watch an alarm fire) to a week.
+    deadlineMinutes: z.int().min(1).max(7 * 24 * 60).optional(),
   })
   .refine((m) => new Set(m.factions).size === m.factions.length, { message: "Each faction can only be picked once" });
 
@@ -32,6 +34,13 @@ export const joinSchema = z.object({ faction: factionId, commander });
 
 // Chapter 2. The callsign's rules are checked in players.ts; this only bounds the size.
 export const signUpSchema = z.object({ callsign: z.string().max(40), turnstile: z.string().min(1).max(2048) });
+
+// Chapter 3. Addresses are compared in lower case, so store them that way.
+export const setEmailSchema = z.object({
+  email: z.email().max(254).transform((e) => e.toLowerCase()),
+  turnstile: z.string().min(1).max(2048),
+});
+export const confirmEmailSchema = z.object({ token: z.string().min(20).max(100) });
 
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("lock"), submissions: submissionsSchema }),

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { signedIn } from "../account";
 import { api } from "../api";
-import { loadTurnstile, type Turnstile } from "../turnstile";
+import { useTurnstile } from "../turnstile";
 import { useDialog } from "../use-dialog";
 
 // The same rule the Worker applies in worker/players.ts. Checking here only saves a round trip.
@@ -18,49 +18,11 @@ function callsignProblem(raw: string): string | null {
 export function SignUpDialog(props: { siteKey: string; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const { ref, onKeyDown } = useDialog(props.onClose, input);
-  const box = useRef<HTMLDivElement>(null);
-  const widget = useRef<{ ts: Turnstile; id: string } | null>(null);
+  const { box, token, error: widgetError, reset } = useTurnstile(props.siteKey, "signup");
   const [callsign, setCallsign] = useState("");
-  const [token, setToken] = useState<string | null>(null);
-  const [widgetError, setWidgetError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // #region snippet:client-turnstile
-  // Draw the widget when the form opens and remove it when it closes. action: "signup"
-  // comes back from siteverify, so the Worker can tell this form's tokens from any other.
-  useEffect(() => {
-    let cancelled = false;
-    loadTurnstile().then(
-      (ts) => {
-        if (cancelled || !box.current) return;
-        const id = ts.render(box.current, {
-          sitekey: props.siteKey,
-          action: "signup",
-          theme: "dark",
-          size: "flexible",
-          callback: (t) => {
-            setToken(t);
-            setWidgetError(null);
-          },
-          "expired-callback": () => setToken(null),
-          "error-callback": (code) => {
-            setToken(null);
-            setWidgetError(`Turnstile couldn't run (error ${code}). Reload the page and try again.`);
-            return true;
-          },
-        });
-        widget.current = { ts, id };
-      },
-      (err: unknown) => !cancelled && setWidgetError(err instanceof Error ? err.message : String(err)),
-    );
-    return () => {
-      cancelled = true;
-      if (widget.current) widget.current.ts.remove(widget.current.id);
-      widget.current = null;
-    };
-  }, [props.siteKey]);
-  // #endregion
 
   const problem = callsignProblem(callsign);
   const ready = tidy(callsign).length >= 3 && !problem && token !== null && !busy;
@@ -76,9 +38,7 @@ export function SignUpDialog(props: { siteKey: string; onClose: () => void }) {
       props.onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-      // A token can be redeemed once, so any failed attempt needs a fresh one.
-      setToken(null);
-      if (widget.current) widget.current.ts.reset(widget.current.id);
+      reset();
       setBusy(false);
     }
   };

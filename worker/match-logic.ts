@@ -15,7 +15,7 @@ import {
   type StarMap,
   type Submissions,
 } from "../engine";
-import type { CreateMatchRequest, LobbyView, MatchStatus, MatchView, SeatView } from "../shared/match";
+import type { CreateMatchRequest, Deadline, LobbyView, MatchStatus, MatchView, SeatView } from "../shared/match";
 
 export interface SeatRecord {
   faction: FactionId;
@@ -46,6 +46,23 @@ export interface MatchRecord {
   map?: StarMap;
   /** Chapter 2: the result is stored in D1. Lets the object retry if the write failed. */
   recorded?: boolean;
+  /** Chapter 3: the round deadline. Missing or null means rounds wait for every commander. */
+  deadline?: Deadline | null;
+  /** Chapter 3: the site the match was created on, for links in emails. */
+  origin?: string;
+  /**
+   * Chapter 3: hashes of the reply addresses in this round's and last round's turn reports.
+   * A reply to one of these seals orders for that seat. Older ones are dropped.
+   */
+  mail?: MailToken[];
+  /** Chapter 3: the replay is stored in R2. Lets the object retry if the write failed. */
+  archived?: boolean;
+}
+
+export interface MailToken {
+  hash: string;
+  faction: FactionId;
+  round: number;
 }
 
 export class MatchError extends Error {
@@ -69,6 +86,7 @@ export function newMatch(
   tokenHash: string,
   now: number,
   player: { id: string; callsign: string } | null = null,
+  origin?: string,
 ): MatchRecord {
   const state = createGame(map, { factions: req.factions, maxRounds: req.maxRounds });
   const creator = req.mode === "online" ? req.creatorFaction : undefined;
@@ -96,8 +114,35 @@ export function newMatch(
     last: null,
     map,
     recorded: false,
+    // Only online matches have deadlines: in a local match everyone is at the same screen.
+    deadline: req.mode === "online" && req.deadlineMinutes ? { minutes: req.deadlineMinutes, at: null } : null,
+    origin,
+    mail: [],
+    archived: false,
   };
 }
+
+// #region snippet:logic-deadline
+/**
+ * Chapter 3: starts the clock on the current round. Called when the last seat is
+ * taken and after every resolution. The Durable Object sets its alarm to `deadline.at`.
+ */
+export function startRoundClock(m: MatchRecord, now: number): MatchRecord {
+  if (!m.deadline) return m;
+  const at = statusOf(m) === "playing" ? now + m.deadline.minutes * 60_000 : null;
+  return { ...m, deadline: { ...m.deadline, at } };
+}
+
+/**
+ * Chapter 3: the alarm fired. If this round's deadline has passed, resolve it with
+ * the orders that are sealed. Fleets whose commanders sent nothing hold.
+ */
+export function resolveAtDeadline(map: StarMap, m: MatchRecord, now: number): { match: MatchRecord; missing: FactionId[] } | null {
+  if (statusOf(m) !== "playing" || !m.deadline?.at || now < m.deadline.at) return null;
+  const missing = waitingOn(m);
+  return { match: startRoundClock(resolve(map, m, m.orders, now), now), missing };
+}
+// #endregion
 
 export function statusOf(m: MatchRecord): MatchStatus {
   if (m.state.status === "finished") return "finished";
@@ -122,7 +167,7 @@ export function claimSeat(
   if (seat.claimed) throw new MatchError("Someone already took that seat");
   // One seat per player, so nobody can play both sides to collect leaderboard wins.
   if (player && m.seats.some((s) => s.playerId === player.id)) throw new MatchError("You already command a seat in this match");
-  return {
+  const next: MatchRecord = {
     ...m,
     updatedAt: now,
     seats: m.seats.map((s) =>
@@ -132,6 +177,8 @@ export function claimSeat(
     ),
     tokens: [...m.tokens, { hash: tokenHash, factions: [faction] }],
   };
+  // Chapter 3: taking the last seat starts the match, and the first round's clock with it.
+  return startRoundClock(next, now);
 }
 
 /** Factions still in the game whose orders aren't sealed yet. */
@@ -166,19 +213,32 @@ export function lockOrders(
 
   const next: MatchRecord = { ...m, orders, updatedAt: now };
   if (waitingOn(next).length > 0) return { match: next, resolved: false };
+  // Chapter 3: a new round starts a new deadline.
+  return { match: startRoundClock(resolve(map, next, orders, now), now), resolved: true };
+}
+// #endregion
 
+/** Runs the engine on the sealed orders and moves the match to the next round. */
+function resolve(map: StarMap, m: MatchRecord, orders: Submissions, now: number): MatchRecord {
   try {
     const result = resolveRound(map, m.state, orders);
-    return {
-      match: { ...next, state: result.state, orders: {}, last: { report: result.report, previous: m.state } },
-      resolved: true,
-    };
+    return { ...m, updatedAt: now, state: result.state, orders: {}, last: { report: result.report, previous: m.state } };
   } catch (err) {
     if (err instanceof EngineError) throw new MatchError(err.message);
     throw err;
   }
 }
-// #endregion
+
+/**
+ * Chapter 3: the seats that get a turn report this round. Only matches with a deadline
+ * are played by mail, and only signed-in commanders can have an email address.
+ * When the match is over, everyone gets the final report, eliminated or not.
+ */
+export function reportSeats(m: MatchRecord): { faction: FactionId; playerId: string }[] {
+  if (m.mode !== "online" || !m.deadline || statusOf(m) === "lobby") return [];
+  const active = m.state.status === "finished" ? m.state.factions : activeFactions(m.state);
+  return m.seats.flatMap((s) => (s.playerId && active.includes(s.faction) ? [{ faction: s.faction, playerId: s.playerId }] : []));
+}
 
 // #region snippet:logic-unlock
 export function unlockOrders(m: MatchRecord, allowed: readonly FactionId[], faction: FactionId, now: number): MatchRecord {
@@ -202,7 +262,18 @@ export function viewFor(m: MatchRecord, you: readonly FactionId[], connected: Re
   }));
   const yourOrders: Submissions = {};
   for (const f of you) if (m.orders[f]) yourOrders[f] = m.orders[f];
-  return { code: m.code, mode: m.mode, status: statusOf(m), state: m.state, seats, you: [...you], yourOrders, last: m.last };
+  return {
+    code: m.code,
+    mode: m.mode,
+    status: statusOf(m),
+    state: m.state,
+    seats,
+    you: [...you],
+    yourOrders,
+    last: m.last,
+    deadline: m.deadline ?? null,
+    replay: Boolean(m.archived),
+  };
 }
 // #endregion
 
@@ -214,5 +285,6 @@ export function lobbyView(m: MatchRecord): LobbyView {
     round: m.state.round,
     maxRounds: m.state.maxRounds,
     seats: m.seats.map(({ faction, commander, claimed, playerId }) => ({ faction, commander, claimed, signedIn: Boolean(playerId) })),
+    deadlineMinutes: m.deadline?.minutes ?? null,
   };
 }
