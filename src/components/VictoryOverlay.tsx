@@ -9,6 +9,8 @@ export function VictoryOverlay(props: {
   game: GameState;
   /** Online matches only: how many seats were held by signed-in players. */
   ranked: number | null;
+  /** Chapter 4: seats AI commanders held from the start, which make a match unranked. */
+  aiSeats: number;
   /** Chapter 3: where to download this match's replay from R2, once it's archived. */
   replay: string | null;
   onLeaderboard: () => void;
@@ -63,9 +65,11 @@ export function VictoryOverlay(props: {
         </div>
         {ranked !== null && (
           <p className="victory__record">
-            {ranked > 0
-              ? `The match's Durable Object recorded this result in D1 for ${ranked === 1 ? "the signed-in commander" : `${ranked} signed-in commanders`} and published the new leaderboard to Workers KV.`
-              : "Nobody in this match was signed in, so it wasn't recorded."}
+            {props.aiSeats > 0
+              ? "AI commanders played in this match, so it wasn't ranked: nobody can climb the leaderboard by beating them."
+              : ranked > 0
+                ? `The match's Durable Object recorded this result in D1 for ${ranked === 1 ? "the signed-in commander" : `${ranked} signed-in commanders`} and published the new leaderboard to Workers KV.`
+                : "Nobody in this match was signed in, so it wasn't recorded."}
           </p>
         )}
         {props.replay && (

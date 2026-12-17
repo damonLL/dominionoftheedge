@@ -42,6 +42,8 @@ import { SQL } from "./sql";
 import { MATCH_CODE, type CreateMatchResponse, type JoinResponse, type LobbyResponse } from "../shared/match";
 
 export { Match } from "./match";
+// Chapter 4: the AI commanders' Agent class. Durable Object classes are exported from the entry point.
+export { Commander } from "./commander";
 
 type AppEnv = { Bindings: Env; Variables: { trace: Tracer } };
 

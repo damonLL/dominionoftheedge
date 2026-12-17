@@ -11,13 +11,13 @@ Dominion of the Edge teaches the Cloudflare developer platform one chapter at a 
 | [0: Workers and static assets](00-workers-and-static-assets.md) | Workers, Static Assets | The full hot-seat game. One Worker serves the app and resolves each round. | Built in |
 | [1: Online matches](01-online-matches.md) | Durable Objects, WebSockets | Each match lives in a Durable Object, and players join from their own devices. | Built in |
 | [2: Players and data](02-players-and-data.md) | D1, Workers KV, Turnstile | Accounts, match history, a leaderboard, and maps that change without a deploy. | Built in |
-| [3: Play by mail](03-play-by-mail.md) | Alarms, Email Service, Queues, R2, Rate Limiting | Games that run over days, with round deadlines, turn reports by email and replay files. | Playable now |
-| 4: AI commanders | Agents SDK, Workers AI, AI Gateway | AI players that read the board, negotiate and write their own orders. | Next |
-| 5: Tournaments | Workflows, Analytics Engine, Access | Brackets that run for days, statistics from every game and a private admin area. | Planned |
+| [3: Play by mail](03-play-by-mail.md) | Alarms, Email Service, Queues, R2, Rate Limiting | Games that run over days, with round deadlines, turn reports by email and replay files. | Built in |
+| [4: AI commanders](04-ai-commanders.md) | Agents SDK, Workers AI, AI Gateway | AI players that read the board, talk on the comms channel and give their own orders, and stand in for absent commanders. | Playable now |
+| 5: Tournaments | Workflows, Analytics Engine, Access | Brackets that run for days, statistics from every game and a private admin area. | Next |
 
 The briefing text for every chapter, including the job each service does, is in [`src/chapters.ts`](../src/chapters.ts).
 
-Finished chapters are tagged in git, starting with `chapter-2`. `git checkout chapter-2` gives you the game as it was at the end of Chapter 2, `git checkout chapter-3` the same for Chapter 3, and `git checkout main` brings you back.
+Finished chapters are tagged in git, starting with `chapter-2`. `git checkout chapter-2` gives you the game as it was at the end of Chapter 2, `git checkout chapter-4` the same for Chapter 4, and `git checkout main` brings you back.
 
 ## Other guides
 

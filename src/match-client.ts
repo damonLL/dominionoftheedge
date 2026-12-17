@@ -64,6 +64,11 @@ export class MatchClient {
     this.#send({ type: "unlock", faction }, "unlock");
   }
 
+  /** Chapter 4: post on the match's comms channel. */
+  say(faction: FactionId, text: string): void {
+    this.#send({ type: "say", faction, text }, "say");
+  }
+
   close(): void {
     this.#closed = true;
     window.clearTimeout(this.#retryTimer);
@@ -99,14 +104,27 @@ export class MatchClient {
 
   #receive(msg: ServerMessage): void {
     const now = performance.now();
+    // Which reply answers what we sent: a sealed or unsealed view, a posted message, or an error.
+    const answers: Record<string, string[]> = { lock: ["locked"], unlock: ["unlocked"], say: ["message"] };
+    const pending = this.#pending;
     const replyToUs =
-      this.#pending !== null &&
-      (msg.type === "error" || msg.type === "resolved" || (msg.type === "view" && (msg.reason === "locked" || msg.reason === "unlocked")));
+      pending !== null &&
+      (msg.type === "error" || (msg.type === "resolved" && pending.label === "lock") || (msg.type === "view" && (answers[pending.label] ?? []).includes(msg.reason)));
 
     // Name each Signal log entry after what caused it, and time it from when that started.
     // Chapter 3: a round resolved by its alarm is "deadline", and orders that came by email are "email".
+    // Chapter 4: orders from an AI commander are "ai", and comms messages are "message".
+    const pushed: Partial<Record<string, string>> = { email: "email", ai: "ai", message: "message" };
     let label =
-      msg.type === "resolved" ? (msg.cause === "deadline" ? "deadline" : "resolved") : msg.type === "view" && msg.reason === "email" ? "email" : "update";
+      msg.type === "resolved"
+        ? msg.cause === "deadline"
+          ? "deadline"
+          : msg.cause === "ai"
+            ? "ai"
+            : "resolved"
+        : msg.type === "view"
+          ? (pushed[msg.reason] ?? "update")
+          : "update";
     let started = now;
     let sent: unknown;
     if (msg.type === "view" && msg.reason === "welcome") {

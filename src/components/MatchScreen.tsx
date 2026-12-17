@@ -123,20 +123,30 @@ function Lobby(props: { view: MatchView; connection: string; onQuit: () => void;
                 </span>
                 <span className="lseat__name">
                   {s.claimed ? s.commander : "Open seat"}
-                  {s.signedIn && <span className="signed-badge" title="Signed in: this seat's result goes on the leaderboard">Ranked</span>}
+                  {s.ranked && <span className="signed-badge" title="Signed in: this seat's result goes on the leaderboard">Ranked</span>}
+                  {s.ai && <span className="ai-badge" title="An AI commander holds this seat">AI</span>}
                 </span>
               </span>
               <span className="lseat__state">
-                <span aria-hidden="true">{s.claimed ? (s.connected ? "●" : "○") : "…"}</span>{" "}
-                {s.claimed ? (s.connected ? "Connected" : "Away") : "Waiting"}
+                {s.ai ? (
+                  "Ready"
+                ) : (
+                  <>
+                    <span aria-hidden="true">{s.claimed ? (s.connected ? "●" : "○") : "…"}</span>{" "}
+                    {s.claimed ? (s.connected ? "Connected" : "Away") : "Waiting"}
+                  </>
+                )}
               </span>
             </li>
           ))}
         </ul>
 
         <p className="lobby__tip">
-          Ranked seats belong to signed-in players, and their results go on the leaderboard. Testing on your own? Open the link in a private window and take the other seat. Two browsers, two WebSockets,
-          one Durable Object.
+          {view.seats.some((s) => s.ai)
+            ? "AI commanders hold some seats, so this match isn't ranked. Each one is an Agent that starts planning when the match does."
+            : "Ranked seats belong to signed-in players, and their results go on the leaderboard."}{" "}
+          Testing on your own? Open the link in a private window and take the other seat. Two browsers, two WebSockets, one Durable
+          Object.
         </p>
         <footer className="lobby__foot">
           <button className="btn btn--ghost" onClick={props.onQuit}>Leave</button>

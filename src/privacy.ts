@@ -45,6 +45,14 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
     ],
   },
   {
+    title: "AI commanders and the comms channel",
+    paragraphs: [
+      "Messages on a match's comms channel are stored in that match, the last 40 of them, for as long as the match exists. Every commander in the match can read them. They aren't part of the replay.",
+      "In a match with AI commanders, each AI turn sends the board, the last round's results, the latest comms messages and the commander names to a Workers AI model on Cloudflare, through Cloudflare AI Gateway. The gateway counts the requests, their tokens and their cost, and is told not to log them. Cloudflare lists the model the game uses, Llama 3.3 70B, as zero data retention, and Workers AI doesn't use prompts or replies to train models.",
+      "Each AI commander keeps a journal of its own plans, orders and messages for the match it plays in, in its own Durable Object, for as long as the match exists.",
+    ],
+  },
+  {
     title: "Replays",
     paragraphs: [
       "When a match ends, a replay file with the map, every round's orders and results, and each seat's commander name is stored in R2. Anyone with the match code can download it. A signed-in commander's name is their callsign unless they typed another one.",

@@ -17,6 +17,8 @@ export interface SetupResult {
   creatorFaction: FactionId;
   /** Chapter 3, online only: minutes per round, or null to wait for every commander. */
   deadlineMinutes: number | null;
+  /** Chapter 4: seats for AI commanders. Never the creator's own seat, and never every seat. */
+  ai: FactionId[];
 }
 
 /** Chapter 3: round deadline choices, in minutes. Five minutes is long enough to watch an alarm fire. */
@@ -51,6 +53,13 @@ export function SetupScreen(props: {
   const [mode, setMode] = useState<PlayMode>("online");
   const [mine, setMine] = useState<FactionId>("solar");
   const [deadline, setDeadline] = useState<number | null>(null);
+  // Chapter 4: which factions an AI commander plays. Sandbox has none: you command every faction there.
+  const [aiSeats, setAiSeats] = useState<FactionId[]>([]);
+  const aiIn = mode === "sandbox" ? [] : aiSeats.filter((f) => picked.includes(f) && !(mode === "online" && f === mine));
+  const isAi = (f: FactionId) => aiIn.includes(f);
+  // Someone has to play: in pass and play, the last seat for a person can't become an AI seat.
+  const canBeAi = (f: FactionId) => picked.includes(f) && !(mode === "online" && f === mine) && (isAi(f) || picked.filter((p) => !isAi(p)).length > 1);
+  const setAi = (f: FactionId, on: boolean) => setAiSeats((a) => (on ? [...a.filter((x) => x !== f), f] : a.filter((x) => x !== f)));
 
   // Your callsign follows you to whichever faction you command, unless you've typed another name.
   const pickMine = (f: FactionId) => {
@@ -75,7 +84,8 @@ export function SetupScreen(props: {
     try {
       const factions = FACTION_IDS.filter((f) => picked.includes(f));
       const creatorFaction = factions.includes(mine) ? mine : factions[0]!;
-      await props.onLaunch({ factions, commanders: names, maxRounds, mode, creatorFaction, deadlineMinutes: mode === "online" ? deadline : null });
+      const ai = factions.filter((f) => isAi(f) && !(mode === "online" && f === creatorFaction));
+      await props.onLaunch({ factions, commanders: names, maxRounds, mode, creatorFaction, deadlineMinutes: mode === "online" ? deadline : null, ai });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -107,15 +117,31 @@ export function SetupScreen(props: {
                   </span>
                 </button>
                 <label className="fcard__field">
-                  <span>Commander</span>
+                  <span>Commander{isAi(f) ? " (AI)" : ""}</span>
                   <input
                     value={names[f]}
-                    disabled={!on || (mode === "online" && f !== mine)}
-                    placeholder={mode === "online" && f !== mine ? "Chosen when they join" : undefined}
+                    disabled={!on || (mode === "online" && f !== mine && !isAi(f))}
+                    placeholder={mode === "online" && f !== mine && !isAi(f) ? "Chosen when they join" : undefined}
                     maxLength={24}
                     onChange={(e) => setNames({ ...names, [f]: e.target.value })}
                   />
                 </label>
+                {mode !== "sandbox" && (
+                  <div className="fcard__who" role="group" aria-label={`Who commands the ${FACTIONS[f].short} fleets`}>
+                    <button className={`fcard__who-opt ${on && !isAi(f) ? "fcard__who-opt--on" : ""}`} aria-pressed={on && !isAi(f)} disabled={!on} onClick={() => setAi(f, false)}>
+                      Person
+                    </button>
+                    <button
+                      className={`fcard__who-opt ${isAi(f) ? "fcard__who-opt--on" : ""}`}
+                      aria-pressed={isAi(f)}
+                      disabled={!canBeAi(f)}
+                      title={mode === "online" && f === mine ? "This is your seat" : undefined}
+                      onClick={() => setAi(f, true)}
+                    >
+                      AI commander
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -170,6 +196,13 @@ export function SetupScreen(props: {
           )}
           <div className="setup__notes">
             <p className="setup__mode-note">{MODE_NOTE[mode]}</p>
+            {aiIn.length > 0 && (
+              <p className="setup__mode-note">
+                AI commanders: each one is an Agent that asks a Workers AI model for its orders every round and talks on the
+                match's comms channel. The engine checks every order, so they play by the same rules as you.
+                {mode === "online" && picked.length - aiIn.length === 1 ? " Every other seat is an AI commander, so the match starts at once." : ""}
+              </p>
+            )}
             {mode === "online" && deadline !== null && (
               <p className="setup__mode-note">
                 Play by mail: each round resolves {deadlineLength(deadline)} after it starts, with the orders sealed by then, and
@@ -179,7 +212,12 @@ export function SetupScreen(props: {
             )}
             {mode === "online" && (
               <p className="setup__account">
-                {callsign ? (
+                {callsign && aiIn.length > 0 ? (
+                  <>
+                    Signed in as <strong>{callsign}</strong>. Matches with AI commanders aren't ranked, so this one won't change the
+                    leaderboard.
+                  </>
+                ) : callsign ? (
                   <>
                     Signed in as <strong>{callsign}</strong>. When this match ends, your result is recorded in D1 and counts
                     for the leaderboard.
@@ -202,9 +240,11 @@ export function SetupScreen(props: {
           <button className="btn btn--primary btn--large" onClick={launch} disabled={busy}>
             {busy
               ? "Asking a Durable Object for a new galaxy…"
-              : mode === "online"
-                ? `Create an online match for ${picked.length}`
-                : `Launch with ${picked.length} factions`}
+              : mode === "online" && picked.length - aiIn.length === 1
+                ? `Start against ${aiIn.length} AI ${aiIn.length === 1 ? "commander" : "commanders"}`
+                : mode === "online"
+                  ? `Create an online match for ${picked.length}`
+                  : `Launch with ${picked.length} factions`}
           </button>
         </footer>
         <SiteFooter />

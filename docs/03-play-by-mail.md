@@ -455,4 +455,4 @@ Mail and deadlines log structured JSON (`round_deadline`, `mail_sent`, `mail_ret
 
 ## Next
 
-[Chapter 4: AI commanders](README.md#chapters) fills empty and abandoned seats. A commander who stops replying still holds every round until the match ends, and Chapter 4 adds AI players that read the board and write their own orders, with the Agents SDK, Workers AI and AI Gateway.
+[Chapter 4: AI commanders](04-ai-commanders.md) fills empty and abandoned seats. A commander who stops replying still holds every round until the match ends, and Chapter 4 adds AI players that read the board and write their own orders, with the Agents SDK, Workers AI and AI Gateway.

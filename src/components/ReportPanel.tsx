@@ -16,6 +16,8 @@ const CAUSE_NOTE: Record<ResolveCause, string> = {
   // Chapter 3
   deadline: "The deadline passed, so the round resolved with the orders that were in. Fleets without orders held.",
   email: "The last orders arrived by email. All orders are now revealed on the map.",
+  // Chapter 4
+  ai: "The last orders came from an AI commander. All orders are now revealed on the map.",
 };
 
 export function ReportPanel(props: { map: StarMap; report: RoundReport; cause: ResolveCause | null; finished: boolean; onNext: () => void }) {

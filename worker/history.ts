@@ -8,7 +8,7 @@
 
 import { supplyCounts, type FactionId, type GameState } from "../engine";
 import type { Leaderboard, LeaderboardRow, MatchResult } from "../shared/api";
-import type { MatchRecord } from "./match-logic";
+import { isRanked, type MatchRecord } from "./match-logic";
 import { SQL } from "./sql";
 import type { Tracer } from "./trace";
 
@@ -21,8 +21,12 @@ export function resultFor(state: GameState, faction: FactionId): MatchResult {
   return winners.length === 1 ? "win" : "draw";
 }
 
-/** The signed-in commanders of a finished match and how each one did. Guests aren't recorded. */
+/**
+ * The signed-in commanders of a finished match and how each one did. Guests aren't recorded.
+ * Chapter 4: neither are matches with AI seats, so nobody can collect wins against them.
+ */
 export function resultsOf(m: MatchRecord): { playerId: string; faction: FactionId; result: MatchResult; worlds: number }[] {
+  if (!isRanked(m)) return [];
   const counts = supplyCounts(m.state);
   return m.seats.flatMap((s) =>
     s.playerId ? [{ playerId: s.playerId, faction: s.faction, result: resultFor(m.state, s.faction), worlds: counts[s.faction] }] : [],
@@ -34,7 +38,7 @@ export function resultsOf(m: MatchRecord): { playerId: string; faction: FactionI
 export async function recordResult(env: Env, m: MatchRecord, trace: Tracer): Promise<void> {
   const rows = resultsOf(m);
   if (rows.length === 0) {
-    trace.step("Durable Object", "No signed-in commanders", "guest matches aren't recorded");
+    trace.step("Durable Object", isRanked(m) ? "No signed-in commanders" : "Not recorded", isRanked(m) ? "guest matches aren't recorded" : "matches with AI seats aren't ranked");
     return;
   }
   // A batch runs as one transaction: the match and its players are stored together or not at all.

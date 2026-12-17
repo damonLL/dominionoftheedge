@@ -30,6 +30,7 @@ import { RulesModal } from "./RulesModal";
 import { FactionMark } from "./FactionMark";
 import { replayUrl } from "../api";
 import { localTime } from "./Deadline";
+import { CommsPanel } from "./CommsPanel";
 
 export type Mode =
   | { kind: "idle" }
@@ -246,6 +247,12 @@ export function GameScreen(props: {
   };
 
   const commanderOf = (f: FactionId) => view.seats.find((s) => s.faction === f)?.commander || "Commander";
+  // Chapter 4: AI commanders, and the comms channel they read.
+  const aiPresent = view.seats.some((s) => s.ai || s.standIn);
+  const aiThinking = view.seats.some((s) => (s.ai || s.standIn) && !s.locked && !game.eliminated.includes(s.faction));
+  const showComms = !sandbox && (online || aiPresent);
+  const speaker: FactionId | null = online ? (view.you.find((f) => !game.eliminated.includes(f)) ?? null) : phase === "orders" ? viewer : null;
+  const standingIn = online && viewer ? Boolean(view.seats.find((s) => s.faction === viewer)?.standIn) : false;
   const handoffFaction = seatFaction;
   const error = props.error && props.error !== dismissed ? props.error : null;
   const busy = phase === "resolving";
@@ -268,16 +275,17 @@ export function GameScreen(props: {
         onDisplay={onDisplay}
         onManual={() => onManual(1)}
         onQuit={onQuit}
-        seats={online ? view.seats : null}
+        seats={online || aiPresent ? view.seats : null}
+        online={online}
         matchCode={online ? view.code : null}
         deadline={online ? view.deadline : null}
       />
 
-      <aside className="game__left panel">
+      <aside className={`game__left panel ${showComms ? "game__left--comms" : ""}`}>
         {phase === "report" && report ? (
           <ReportPanel map={map} report={report} cause={cause} finished={game.status === "finished"} onNext={nextRound} />
         ) : (phase === "waiting" || (online && phase === "orders" && viewer && game.eliminated.includes(viewer))) && viewer ? (
-          <WaitingPanel view={view} viewer={viewer} out={game.eliminated.includes(viewer)} onChange={changeOrders} />
+          <WaitingPanel view={view} viewer={viewer} out={game.eliminated.includes(viewer)} standIn={standingIn} onChange={changeOrders} />
         ) : (
           <OrdersPanel
             map={map}
@@ -300,6 +308,15 @@ export function GameScreen(props: {
             onLock={lockOrders}
             busy={busy || props.connection !== "open"}
             lockLabel={lockLabel}
+          />
+        )}
+        {showComms && (
+          <CommsPanel
+            messages={view.comms}
+            speaker={game.status === "active" ? speaker : null}
+            aiPresent={aiPresent}
+            disabled={props.connection !== "open"}
+            onSay={(f, text) => client.say(f, text)}
           />
         )}
       </aside>
@@ -326,13 +343,18 @@ export function GameScreen(props: {
               <span />
               <span />
             </div>
-            <p>Sealing orders in the match's Durable Object…</p>
+            <p>{aiThinking ? "Waiting for the AI commanders' orders…" : "Sealing orders in the match's Durable Object…"}</p>
           </div>
         )}
         {error && (
           <div className="toast" role="alert">
             <strong>The match refused that.</strong> {error}
             <button className="btn btn--ghost btn--small" onClick={() => setDismissed(error)}>Dismiss</button>
+          </div>
+        )}
+        {standingIn && phase === "orders" && (
+          <div className="toast toast--info" role="status">
+            <strong>An AI commander is standing in for you.</strong> You missed two deadlines, so it gives your orders. Seal yours to take your seat back.
           </div>
         )}
         {props.connection !== "open" && (
@@ -359,7 +381,8 @@ export function GameScreen(props: {
       {showVictory && game.winners && (
         <VictoryOverlay
           game={game}
-          ranked={online ? view.seats.filter((s) => s.signedIn).length : null}
+          ranked={online ? view.seats.filter((s) => s.ranked).length : null}
+          aiSeats={view.seats.filter((s) => s.ai).length}
           replay={view.replay ? replayUrl(view.code) : null}
           onLeaderboard={props.onLeaderboard}
           onNewGame={onQuit}
@@ -372,7 +395,7 @@ export function GameScreen(props: {
 }
 
 /** Online: my orders are sealed in the Durable Object; show who we're waiting for. */
-function WaitingPanel(props: { view: MatchView; viewer: FactionId; out: boolean; onChange: () => void }) {
+function WaitingPanel(props: { view: MatchView; viewer: FactionId; out: boolean; standIn: boolean; onChange: () => void }) {
   const palette = usePalette();
   const active = activeFactions(props.view.state);
   const seats = props.view.seats.filter((s) => active.includes(s.faction));
@@ -387,6 +410,11 @@ function WaitingPanel(props: { view: MatchView; viewer: FactionId; out: boolean;
           ? "You hold no worlds and no fleets, so you have no orders to give. Your socket stays open and the Durable Object keeps sending you each round, so you can watch the rest of the match."
           : "Your orders are stored in the match's Durable Object. Nobody else can see them until every commander has sealed theirs, and then the round resolves for everyone at once."}
       </p>
+      {props.standIn && !props.out && (
+        <p className="waiting__text">
+          You missed two deadlines, so an AI commander is standing in for you, and these are its orders. Change them to take your seat back.
+        </p>
+      )}
       {props.view.deadline?.at && (
         <p className="waiting__text">
           If anyone hasn't sealed by {localTime(props.view.deadline.at)}, the match's alarm resolves the round without them, and their fleets hold.
@@ -397,12 +425,15 @@ function WaitingPanel(props: { view: MatchView; viewer: FactionId; out: boolean;
           <li key={s.faction} style={{ "--c": palette.faction[s.faction] } as React.CSSProperties}>
             <span className="waiting__who">
               <FactionMark faction={s.faction} size={10} />
-              <span>{FACTIONS[s.faction].short}</span>
+              <span>
+                {FACTIONS[s.faction].short}
+                {(s.ai || s.standIn) && <span className="ai-badge standing__rec">{s.ai ? "AI" : "AI stand-in"}</span>}
+              </span>
               <small>{s.commander}</small>
             </span>
             <span className={`waiting__state ${s.locked ? "waiting__state--done" : ""}`}>
-              <span aria-hidden="true">{s.locked ? "✓" : s.connected ? "…" : "○"}</span>{" "}
-              {s.locked ? "Sealed" : s.connected ? "Deciding" : "Away"}
+              <span aria-hidden="true">{s.locked ? "✓" : s.connected || s.ai || s.standIn ? "…" : "○"}</span>{" "}
+              {s.locked ? "Sealed" : s.ai || s.standIn ? "AI thinking" : s.connected ? "Deciding" : "Away"}
             </span>
           </li>
         ))}

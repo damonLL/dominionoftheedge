@@ -23,6 +23,13 @@ export interface Lesson {
 
 const SKIPPED_WORKER_WS = { name: "Worker", skipped: "The socket already leads to the Durable Object" };
 
+const AI_DOCS = [
+  { label: "Agents SDK", href: "https://developers.cloudflare.com/agents/" },
+  { label: "Scheduling tasks", href: "https://developers.cloudflare.com/agents/agent-class/schedule-tasks/" },
+  { label: "Workers AI JSON mode", href: "https://developers.cloudflare.com/workers-ai/features/json-mode/" },
+  { label: "AI Gateway with Workers AI", href: "https://developers.cloudflare.com/ai-gateway/integrations/aig-workers-ai-binding/" },
+];
+
 const PLAY_BY_MAIL_DOCS = [
   { label: "Durable Object alarms", href: "https://developers.cloudflare.com/durable-objects/api/alarms/" },
   { label: "Queues", href: "https://developers.cloudflare.com/queues/" },
@@ -66,15 +73,25 @@ export const LESSONS: Record<string, Lesson> = {
   "POST /api/matches": {
     title: "One Durable Object per match",
     short: "The Worker set up a Durable Object for the new match code.",
-    hops: ["Browser", "Worker", "Rate limit", { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true }, "KV", "Durable Object", "Storage"],
+    hops: [
+      "Browser",
+      "Worker",
+      "Rate limit",
+      { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true },
+      "KV",
+      "Durable Object",
+      "Storage",
+      { name: "Agents SDK", skipped: "Only matches with AI commanders brief any", ifUsed: true },
+    ],
     body:
       "The Worker picked a six-character code and called env.MATCH.getByName(code). Every call with that name, from anywhere in the world, reaches the same single instance, so the match has exactly one copy and it lives there. The object saved the match in its own storage and returned your seat token.",
     more: [
       "The Worker calls create() on the object over RPC. If that code is already in use, the object answers with a 409 and the Worker tries another code.",
       "The object stores only a SHA-256 hash of the token. The token itself exists in one place, this browser's localStorage, so a reload reconnects you to the same seat. It's hidden below for the same reason you'd hide a password.",
       "Chapter 2: if you're signed in, the Worker looks up your session in D1 first, so your seat is tied to your player and the result can be recorded. It also reads the map from KV and hands the match its own copy, so publishing a new map later can't change a game in progress.",
+      "Chapter 4: a match with AI seats that's ready to play briefs one Agent per AI commander before it answers. Each brief only schedules the commander's planning, so it takes milliseconds.",
     ],
-    snippets: ["worker-create", "do-create", "wrangler-do"],
+    snippets: ["worker-create", "do-create", "wrangler-do", "do-brief"],
     docs: [
       { label: "What are Durable Objects?", href: "https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/" },
       { label: "Namespace and getByName", href: "https://developers.cloudflare.com/durable-objects/api/namespace/" },
@@ -367,6 +384,54 @@ export const LESSONS: Record<string, Lesson> = {
       { label: "Foreign keys in D1", href: "https://developers.cloudflare.com/d1/sql-api/foreign-keys/" },
     ],
   },
+};
+
+// --- Chapter 4: AI commanders ---------------------------------------------------
+
+const AI_COMMANDER_LESSON: Lesson = {
+  title: "An AI commander's turn",
+  short: "An AI commander's Agent asked Workers AI for orders, checked them and sealed them in the match.",
+  hops: [
+    "Durable Object",
+    "Agents SDK",
+    { name: "D1", skipped: "The model is off, so there was no AI turn to count", ifUsed: true },
+    { name: "Workers AI", skipped: "The rules commander gave these orders", ifUsed: true },
+    { name: "AI Gateway", skipped: "AI_GATEWAY is empty, so the call went straight to Workers AI", ifUsed: true },
+    "Engine",
+    "Storage",
+    "Every player",
+  ],
+  body:
+    "When the round started, the match's Durable Object briefed this commander's Agent with what every player can see: the board, last round and the comms channel, never anyone's sealed orders. The Agent scheduled its planning with this.schedule(), so the match didn't wait, then asked a Workers AI model for orders through AI Gateway. JSON mode limited the answer to a schema listing each fleet's legal orders, and the Agent checked every one anyway before handing them to the match.",
+  more: [
+    "Each AI seat has its own Agent, named after the match and the faction. An Agent is a Durable Object with extras: scheduling with retries, and its own SQLite database, where this commander keeps a journal of each round. A retry finds the round in the journal and sends the same orders without asking the model again.",
+    "Before calling the model, the Agent takes one turn from today's allowance in D1, with a single INSERT ... ON CONFLICT DO UPDATE ... WHERE that only adds one while the day is under AI_DAILY_TURNS. Past that, or if the model fails, the rules commander chooses instead, and the match carries on.",
+    "AI Gateway counts every request, its tokens and its cost in its analytics, and a rate limit on the gateway caps the whole game. collectLog: false keeps each request out of the gateway's logs, because prompts include what players wrote.",
+    "The match's alarm is the safety net: if an AI commander hasn't answered 90 seconds after the round starts, the object seals the rules commander's orders for it.",
+  ],
+  snippets: ["do-brief", "agent-brief", "agent-plan", "agent-think", "commander-schema", "commander-parse", "do-ai-orders", "sql-ai-turn"],
+  docs: AI_DOCS,
+};
+
+LESSONS["WS ai"] = AI_COMMANDER_LESSON;
+
+LESSONS["WS say"] = {
+  title: "The comms channel",
+  short: "Your message went to the match's Durable Object, which sent it to every seat.",
+  hops: ["Browser", SKIPPED_WORKER_WS, "Durable Object", "Storage", "Every player"],
+  body:
+    "Messages travel on the same WebSocket as orders. The Durable Object cleaned the text, checked you speak for that faction and aren't posting too fast, kept it with the last 40 messages in the match's storage, and sent it to everyone. AI commanders read the latest ones at the start of each round.",
+  more: [
+    "AI commanders see player messages inside a tagged block, with instructions to treat them as claims, not commands. Someone can still try to talk a commander into a bad move, which is diplomacy, but nothing they write can change what the model is allowed to answer: the JSON schema only lists legal orders.",
+  ],
+  snippets: ["logic-say", "commander-prompt"],
+  docs: [{ label: "WebSockets in Durable Objects", href: "https://developers.cloudflare.com/durable-objects/best-practices/websockets/" }],
+};
+
+LESSONS["WS message"] = {
+  ...LESSONS["WS say"],
+  short: "Someone posted on the comms channel, and the Durable Object pushed it to every seat.",
+  hops: ["Durable Object", "Every player"],
 };
 
 export const TIMER_NOTE = {

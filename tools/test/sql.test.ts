@@ -160,4 +160,19 @@ describe("Chapter 3: email addresses and deleting a player", () => {
     finished("AAAAAA", 1, [["p1", "solar", "win"], ["p2", "cobalt", "loss"]]);
     expect(all("SELECT player_id FROM match_players")).toEqual([{ player_id: "p2" }]);
   });
+
+  // Chapter 4
+  it("hands out AI turns until the day's allowance is used, then none", () => {
+    const take = (day: string, limit: number) => db.prepare(SQL.takeAiTurn).get(day, limit);
+    expect(take("2026-12-16", 2)).toEqual({ turns: 1 });
+    expect(take("2026-12-16", 2)).toEqual({ turns: 2 });
+    expect(take("2026-12-16", 2)).toBeUndefined();
+    // A new day starts again from one.
+    expect(take("2026-12-17", 2)).toEqual({ turns: 1 });
+    run(SQL.addAiUsage, "2026-12-16", 1800, 200, 89.5);
+    run(SQL.addAiUsage, "2026-12-16", 1700, 150, 80);
+    expect(all("SELECT turns, input_tokens, output_tokens, neurons FROM ai_usage WHERE day = '2026-12-16'")).toEqual([
+      { turns: 2, input_tokens: 3500, output_tokens: 350, neurons: 169.5 },
+    ]);
+  });
 });

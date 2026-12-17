@@ -97,13 +97,16 @@ export function App() {
   // Every match, even one played on a single device, lives in its own Durable Object.
   const launch = async (r: SetupResult) => {
     const online = r.mode === "online";
+    // Online, the other people choose their own names when they join. AI seats are named here.
+    const named = online ? [r.creatorFaction, ...r.ai] : r.factions;
     const res = await api.createMatch({
       mode: online ? "online" : "local",
       factions: r.factions,
       maxRounds: r.maxRounds,
-      commanders: online ? { [r.creatorFaction]: r.commanders[r.creatorFaction] } : r.commanders,
+      commanders: Object.fromEntries(named.map((f) => [f, r.commanders[f]])),
       creatorFaction: online ? r.creatorFaction : undefined,
       deadlineMinutes: online && r.deadlineMinutes ? r.deadlineMinutes : undefined,
+      ai: r.ai.length ? r.ai : undefined,
     });
     const seat: SavedSeat = { token: res.token, play: r.mode };
     seats.set(res.code, seat);

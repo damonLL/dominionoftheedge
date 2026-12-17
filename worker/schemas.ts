@@ -27,8 +27,11 @@ export const createMatchSchema = z
     creatorFaction: factionId.optional(),
     // Chapter 3: from one minute (to watch an alarm fire) to a week.
     deadlineMinutes: z.int().min(1).max(7 * 24 * 60).optional(),
+    // Chapter 4: seats for AI commanders. match-logic.ts checks that a person keeps at least one.
+    ai: z.array(factionId).max(3).optional(),
   })
-  .refine((m) => new Set(m.factions).size === m.factions.length, { message: "Each faction can only be picked once" });
+  .refine((m) => new Set(m.factions).size === m.factions.length, { message: "Each faction can only be picked once" })
+  .refine((m) => (m.ai ?? []).every((f) => m.factions.includes(f)), { message: "An AI seat has to be one of the factions in play" });
 
 export const joinSchema = z.object({ faction: factionId, commander });
 
@@ -45,4 +48,6 @@ export const confirmEmailSchema = z.object({ token: z.string().min(20).max(100) 
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("lock"), submissions: submissionsSchema }),
   z.object({ type: z.literal("unlock"), faction: factionId }),
+  // Chapter 4. Longer text is cut to 200 characters after cleaning; this only bounds the size.
+  z.object({ type: z.literal("say"), faction: factionId, text: z.string().min(1).max(1000) }),
 ]);

@@ -59,6 +59,9 @@ export function JoinScreen(props: { code: string; callsign: string | null; onJoi
         {lobby && open.length > 0 && (
           <>
             <p className="lobby__text">You've been invited to an online match. Pick an open seat and choose your name.</p>
+            {lobby.seats.some((s) => s.ai) && (
+              <p className="lobby__text">AI commanders hold some of the seats. Matches with AI commanders aren't ranked.</p>
+            )}
             {lobby.deadlineMinutes && (
               <p className="lobby__text">
                 Played by mail: each round lasts {deadlineLength(lobby.deadlineMinutes)}. Sign up and add an email address to get a turn
@@ -83,10 +86,11 @@ export function JoinScreen(props: { code: string; callsign: string | null; onJoi
                       </span>
                       <span className="lseat__name">
                         {s.claimed ? s.commander : FACTIONS[s.faction].motto}
-                        {s.signedIn && <span className="signed-badge">Ranked</span>}
+                        {s.ranked && <span className="signed-badge">Ranked</span>}
+                        {s.ai && <span className="ai-badge">AI</span>}
                       </span>
                     </span>
-                    <span className="lseat__state">{s.claimed ? "Taken" : pick === s.faction ? "✓ Yours" : "Open"}</span>
+                    <span className="lseat__state">{s.ai ? "AI commander" : s.claimed ? "Taken" : pick === s.faction ? "✓ Yours" : "Open"}</span>
                   </button>
                 </li>
               ))}
@@ -101,7 +105,11 @@ export function JoinScreen(props: { code: string; callsign: string | null; onJoi
               />
             </label>
             <p className="setup__account">
-              {props.callsign ? (
+              {props.callsign && lobby.seats.some((s) => s.ai) ? (
+                <>
+                  Signed in as <strong>{props.callsign}</strong>.
+                </>
+              ) : props.callsign ? (
                 <>
                   Signed in as <strong>{props.callsign}</strong>, so your result will go on the leaderboard.
                 </>

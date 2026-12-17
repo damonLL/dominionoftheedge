@@ -1,8 +1,8 @@
 // Wrangler configuration for Dominion of the Edge.
 // Every Cloudflare service the game uses is declared here as a "binding".
 // Chapter 0 used the Worker and static assets. Chapter 1 adds a Durable Object,
-// Chapter 2 adds D1, KV and Turnstile, and Chapter 3 adds Queues, Email Service and R2.
-// Later chapters add Workflows and AI.
+// Chapter 2 adds D1, KV and Turnstile, Chapter 3 adds Queues, Email Service and R2,
+// and Chapter 4 adds Agents, Workers AI and AI Gateway. Chapter 5 adds Workflows.
 // The "#region snippet:" comments mark excerpts shown in the game (tools/snippets.ts).
 //
 // Nothing in this file is tied to one Cloudflare account, so anyone can clone the repo
@@ -39,10 +39,18 @@
   // Chapter 1: one Durable Object per match (worker/match.ts).
   // The binding gives the Worker env.MATCH. The migration tells Cloudflare the class is new
   // and should use SQLite-backed storage, which every new Durable Object class should.
+  // Chapter 4: an Agent is a Durable Object too, so each AI commander (worker/commander.ts)
+  // gets a binding and a migration of its own.
   "durable_objects": {
-    "bindings": [{ "name": "MATCH", "class_name": "Match" }]
+    "bindings": [
+      { "name": "MATCH", "class_name": "Match" },
+      { "name": "COMMANDER", "class_name": "Commander" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Match"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Match"] },
+    { "tag": "v2", "new_sqlite_classes": ["Commander"] }
+  ],
   // #endregion
 
   // #region snippet:wrangler-data
@@ -75,9 +83,30 @@
   "send_email": [{ "name": "EMAIL" }],
   // Replay files of finished matches. No bucket name: the first deploy creates the bucket.
   "r2_buckets": [{ "binding": "ARCHIVE" }],
-  // The domain the game emails from and takes replies on. vite.config.ts fills it in from
-  // DOE_EMAIL_DOMAIN in .env. Left empty, every email feature is off and the rest still works.
-  "vars": { "EMAIL_DOMAIN": "" },
+  // #endregion
+
+  // #region snippet:wrangler-ai
+  // Chapter 4: Workers AI. The models run on Cloudflare's GPUs, even during `npm run dev`,
+  // so local AI commanders use (and count against) your account's real allowance, and the
+  // dev server needs `wrangler login`. vite.config.ts drops this binding when the model is off.
+  "ai": { "binding": "AI" },
+  // #endregion
+
+  // #region snippet:wrangler-vars
+  // EMAIL_DOMAIN (Chapter 3): the domain the game emails from and takes replies on.
+  // vite.config.ts fills it in from DOE_EMAIL_DOMAIN in .env. Left empty, every email
+  // feature is off and the rest still works.
+  // Chapter 4: AI_MODEL is the Workers AI model the commanders use; empty turns the model off
+  // and the rules commander plays instead. AI_GATEWAY is the AI Gateway every request goes
+  // through. A gateway called "default" is created on first use; empty skips the gateway.
+  // AI_DAILY_TURNS caps the model calls per day (UTC), counted in D1. 60 turns of the default
+  // model fit in Workers AI's free daily allowance. All three can be set in .env (vite.config.ts).
+  "vars": {
+    "EMAIL_DOMAIN": "",
+    "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "AI_GATEWAY": "default",
+    "AI_DAILY_TURNS": "60"
+  },
   // #endregion
 
   // #region snippet:wrangler-limits

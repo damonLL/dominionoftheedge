@@ -24,7 +24,7 @@ export function buildReplay(m: MatchRecord, map: StarMap, initial: GameState | n
     finishedAt,
     deadlineMinutes: m.deadline?.minutes ?? null,
     map,
-    seats: m.seats.map((s) => ({ faction: s.faction, commander: s.commander })),
+    seats: m.seats.map((s) => ({ faction: s.faction, commander: s.commander, ...(s.ai ? { ai: true } : {}) })),
     initial,
     // Matches started before Chapter 3 didn't keep every round, only the last one.
     rounds: sorted.length ? sorted : m.last ? [m.last.report] : [],

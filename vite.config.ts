@@ -44,6 +44,21 @@ export default defineConfig(({ command, mode }) => {
     if (command === "build" && value && Number.isInteger(n) && n > 0) limits[binding] = n;
   }
 
+  // Chapter 4, optional: the AI commanders' model, AI Gateway and daily allowance.
+  //   DOE_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast   (empty: no model, the rules commander plays)
+  //   DOE_AI_GATEWAY=my-gateway                                (a gateway you created; "none" skips the gateway)
+  //   DOE_AI_DAILY_TURNS=200                                   (model calls per day, UTC; 0 turns the model off)
+  // The model and gateway apply to `npm run dev` too, since Workers AI always runs on
+  // Cloudflare. The daily allowance, like the rate limits, only applies to builds.
+  // Because Workers AI has no local version, the dev server needs `wrangler login` to start.
+  // With the model off it leaves the binding out, so it runs without a Cloudflare account.
+  const ai: Record<string, string> = {};
+  if (env.DOE_AI_MODEL !== undefined) ai.AI_MODEL = env.DOE_AI_MODEL.trim();
+  const noModelInDev = command === "serve" && ai.AI_MODEL === "";
+  if (env.DOE_AI_GATEWAY?.trim()) ai.AI_GATEWAY = env.DOE_AI_GATEWAY.trim() === "none" ? "" : env.DOE_AI_GATEWAY.trim();
+  const turns = Number(env.DOE_AI_DAILY_TURNS);
+  if (command === "build" && env.DOE_AI_DAILY_TURNS && Number.isInteger(turns) && turns >= 0) ai.AI_DAILY_TURNS = String(turns);
+
   return {
     plugins: [
       react(),
@@ -54,6 +69,8 @@ export default defineConfig(({ command, mode }) => {
             config.vars = { ...config.vars, EMAIL_DOMAIN: emailDomain };
             config.addresses = [`orders@${emailDomain}`];
           }
+          config.vars = { ...config.vars, ...ai };
+          if (noModelInDev) delete config.ai;
           config.ratelimits = config.ratelimits.map((r) =>
             limits[r.name] ? { ...r, simple: { ...r.simple, limit: limits[r.name]! } } : r,
           );

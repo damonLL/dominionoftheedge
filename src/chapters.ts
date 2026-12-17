@@ -133,7 +133,7 @@ export const CHAPTERS: Chapter[] = [
   {
     n: 3,
     title: "Play by mail",
-    status: "current",
+    status: "done",
     patch: "patch-03-relay",
     summary:
       "Slow games that run over days, the way Diplomacy was played by post. Online matches can give each round a deadline. Signed-in commanders can get a turn report by email every round and reply with their orders, and every finished match is archived as a replay.",
@@ -172,42 +172,50 @@ export const CHAPTERS: Chapter[] = [
     tryIt:
       "Sign up, then add and confirm your email address under Account. Create an online match with a 5-minute deadline and take the other seat in a private window. Seal orders in one window only and wait: the match's alarm resolves the round at the deadline, and the Signal log shows it. Reply to the turn report in your inbox with orders and watch the other window update. When the match ends, download its replay from R2.",
     note: {
-      title: "What Chapter 4 fixes",
-      body: "Every seat still needs a person. A commander who stops replying holds every round until the match ends. Chapter 4 fills empty and abandoned seats with AI commanders.",
+      title: "The flaw Chapter 4 fixed",
+      body: "Every seat needed a person. A commander who stopped replying held every round until the match ended. Chapter 4 fills empty seats with AI commanders, and hands abandoned ones to an AI stand-in.",
     },
     files: ["worker/match.ts", "worker/mail.ts", "worker/inbox.ts", "worker/orders-text.ts", "worker/archive.ts", "worker/limits.ts", "migrations/0002_email.sql"],
   },
   {
     n: 4,
     title: "AI commanders",
-    status: "next",
+    status: "current",
     patch: "patch-04-navigator",
-    summary: "Fill empty seats with AI commanders that read the board, negotiate with other players and write their own orders.",
+    summary:
+      "Play against AI commanders, or fill the seats nobody took. Each one reads the board, talks on the match's comms channel and gives its own orders. A commander who misses two deadlines in a row gets an AI stand-in until they come back. Matches with AI commanders aren't ranked.",
     services: [
       {
         name: "Agents SDK",
-        what: "A framework for stateful agents built on Durable Objects, with memory, scheduling and live connections.",
-        role: "Each AI commander is an Agent that remembers earlier rounds and the promises other players made to it.",
+        what: "A framework for stateful agents built on Durable Objects, with their own SQLite database, scheduling and retries.",
+        role: "Each AI commander is an Agent. The match briefs it every round, it schedules its own planning so the match never waits, and it keeps a journal of what it planned and promised.",
         href: "https://developers.cloudflare.com/agents/",
       },
       {
         name: "Workers AI",
         what: "AI models running on Cloudflare's GPUs, called through a binding in your Worker.",
-        role: "The model that studies the board and chooses orders. The engine still checks every order, so an AI commander can't cheat.",
+        role: "A Llama model reads the board and the comms and picks each fleet's order. JSON mode limits it to a schema listing only legal orders, and the engine checks them all again, so an AI commander can't cheat.",
         href: "https://developers.cloudflare.com/workers-ai/",
       },
       {
         name: "AI Gateway",
-        what: "One place to log, cache, rate-limit and measure the calls your app makes to AI models.",
-        role: "Shows what each commander was asked, what it answered and what that cost.",
+        what: "One place to measure, cache and rate limit the calls your app makes to AI models.",
+        role: "Every AI turn goes through it, so its analytics show requests, tokens and cost for the whole game, and a rate limit on the gateway caps them. The game asks it not to log the requests, because prompts include what players wrote.",
         href: "https://developers.cloudflare.com/ai-gateway/",
       },
     ],
+    tryIt:
+      "On the setup screen, make one or more seats an AI commander and start a match. The Signal log shows the match briefing each commander's Agent, then each AI turn: the D1 allowance check, the Workers AI call with its tokens, and the orders being checked. Say something on the comms channel and see how the commanders answer next round.",
+    note: {
+      title: "What Chapter 5 adds",
+      body: "Matches are still one-off. Chapter 5 runs tournaments that last for days, keeps statistics from every order ever given, and puts the organisers' pages behind a login.",
+    },
+    files: ["worker/commander.ts", "worker/commander-logic.ts", "worker/match.ts", "worker/match-logic.ts", "migrations/0003_ai_usage.sql", "wrangler.jsonc"],
   },
   {
     n: 5,
     title: "Tournaments",
-    status: "planned",
+    status: "next",
     patch: "patch-05-citadel",
     summary: "Brackets that run for days, statistics from every game played and a private area for organisers.",
     services: [

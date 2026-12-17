@@ -17,8 +17,10 @@ export function Hud(props: {
   onDisplay: () => void;
   onManual: () => void;
   onQuit: () => void;
-  /** Online matches: who is connected and who has sealed orders. */
+  /** Who is connected, who has sealed orders, and (Chapter 4) which seats AI commanders hold. */
   seats: SeatView[] | null;
+  /** Online matches show everyone's presence; local ones only the AI commanders'. */
+  online: boolean;
   matchCode: string | null;
   /** Chapter 3: the round deadline, if this match has one. */
   deadline: Deadline | null;
@@ -28,9 +30,13 @@ export function Hud(props: {
   const presence = (f: FactionId) => {
     const s = seatOf(f);
     if (!s) return null;
+    // Chapter 4: an AI commander is never "online"; it's thinking until its orders are in.
+    if (s.ai || s.standIn) return s.locked ? { icon: "✓", text: "sealed" } : { icon: "…", text: "thinking" };
+    if (!props.online) return null;
     return s.locked ? { icon: "✓", text: "sealed" } : s.connected ? { icon: "●", text: "online" } : { icon: "○", text: "away" };
   };
-  const ranked = (f: FactionId) => Boolean(seatOf(f)?.signedIn);
+  const ranked = (f: FactionId) => Boolean(seatOf(f)?.ranked);
+  const aiBadge = (f: FactionId) => (seatOf(f)?.ai ? "AI" : seatOf(f)?.standIn ? "AI stand-in" : null);
   const counts = supplyCounts(game);
   const palette = usePalette();
 
@@ -65,7 +71,7 @@ export function Hud(props: {
               key={f}
               className={`standing ${f === viewer ? "standing--active" : ""} ${out ? "standing--out" : ""}`}
               style={{ "--c": palette.faction[f] } as React.CSSProperties}
-              aria-label={`${FACTIONS[f].name}: ${counts[f]} of ${game.victoryThreshold} worlds${out ? ", eliminated" : ""}${f === viewer ? ", giving orders" : ""}${p ? `, ${p.text}` : ""}${ranked(f) ? ", ranked" : ""}`}
+              aria-label={`${FACTIONS[f].name}: ${counts[f]} of ${game.victoryThreshold} worlds${out ? ", eliminated" : ""}${f === viewer ? ", giving orders" : ""}${aiBadge(f) ? `, ${aiBadge(f)} commander` : ""}${p ? `, ${p.text}` : ""}${ranked(f) ? ", ranked" : ""}`}
             >
               <Emblem faction={f} size={26} />
               <div className="standing__body">
@@ -80,6 +86,15 @@ export function Hud(props: {
                     {ranked(f) && (
                       <span className="signed-badge standing__rec" aria-hidden="true" title="Signed in: this seat's result goes on the leaderboard">
                         Ranked
+                      </span>
+                    )}
+                    {aiBadge(f) && (
+                      <span
+                        className="ai-badge standing__rec"
+                        aria-hidden="true"
+                        title={seatOf(f)?.ai ? "An AI commander holds this seat" : "Its commander missed two deadlines, so an AI commander gives its orders until they come back"}
+                      >
+                        {aiBadge(f)}
                       </span>
                     )}
                   </span>

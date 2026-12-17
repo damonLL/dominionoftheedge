@@ -84,4 +84,18 @@ export const SQL = {
   deletePlayerResults: "DELETE FROM match_players WHERE player_id = ?1",
   deletePlayer: "DELETE FROM players WHERE id = ?1",
   // #endregion
+
+  // --- Chapter 4: the AI commanders' daily allowance ------------------------------
+
+  // #region snippet:sql-ai-turn
+  // Takes one AI turn from today's allowance (?2). The update only happens while the day is
+  // under it, so with RETURNING, no row back means "used up". One statement, so two
+  // commanders asking at once can't both take the last turn.
+  takeAiTurn: `
+    INSERT INTO ai_usage (day, turns) VALUES (?1, 1)
+    ON CONFLICT (day) DO UPDATE SET turns = turns + 1
+    WHERE ai_usage.turns < ?2
+    RETURNING turns`,
+  // #endregion
+  addAiUsage: "UPDATE ai_usage SET input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3, neurons = neurons + ?4 WHERE day = ?1",
 } as const;

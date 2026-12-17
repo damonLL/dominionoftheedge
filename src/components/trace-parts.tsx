@@ -22,6 +22,10 @@ export const SERVICE_CLASS: Record<string, string> = {
   "Email Service": "svc--email",
   R2: "svc--r2",
   "Rate limit": "svc--limit",
+  // Chapter 4
+  "Agents SDK": "svc--agents",
+  "Workers AI": "svc--ai",
+  "AI Gateway": "svc--gateway",
 };
 
 const BROWSER_STEP: Record<string, string> = {
@@ -32,6 +36,9 @@ const BROWSER_STEP: Record<string, string> = {
   update: "Received a message it didn't ask for",
   deadline: "Received the result of a round its deadline ended",
   email: "Heard that a commander sealed orders by email",
+  ai: "Heard from an AI commander",
+  say: "Sent a message on the comms channel",
+  message: "Received a message on the comms channel",
 };
 
 /** Which lesson explains this entry. Match codes in paths become :code. */
@@ -53,7 +60,8 @@ export function resolveHops(lesson: Lesson, entry: TraceEntry): Exclude<Hop, { i
 const isWs = (entry: TraceEntry) => entry.method === "WS";
 /** Pushed messages have no round trip to measure. */
 export const isPush = (entry: TraceEntry) =>
-  isWs(entry) && (entry.path === "update" || entry.path === "email" || ((entry.path === "resolved" || entry.path === "deadline") && !entry.sent));
+  isWs(entry) &&
+  (["update", "email", "ai", "message"].includes(entry.path) || ((entry.path === "resolved" || entry.path === "deadline") && !entry.sent));
 
 export function timing(entry: TraceEntry): string {
   return isPush(entry) ? "push" : `${Math.round(entry.clientMs)} ms`;

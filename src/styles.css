@@ -817,6 +817,36 @@ kbd {
   border-color: var(--c);
 }
 
+/* Chapter 4: a person or an AI commander in each seat. */
+.fcard__who {
+  display: flex;
+  margin: -8px 18px 20px;
+}
+
+.fcard__who-opt {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  margin-right: -1px;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cream-dim);
+  cursor: pointer;
+}
+
+.fcard__who-opt:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fcard__who-opt--on {
+  position: relative;
+  border-color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+}
+
 .setup__options {
   display: flex;
   flex-wrap: wrap;
@@ -939,6 +969,112 @@ kbd {
 .game__map {
   position: relative;
   min-height: 0;
+}
+
+/* Chapter 4: the comms channel sits under the orders, so the panel above fills what's left. */
+.game__left--comms {
+  display: flex;
+  flex-direction: column;
+}
+
+.game__left--comms > :not(.comms) {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+.comms {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.comms__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.comms__hint {
+  font-size: 11px;
+  color: var(--cream-faint);
+  text-align: right;
+}
+
+.comms__list {
+  display: grid;
+  gap: 6px;
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.comms__empty {
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--cream-faint);
+}
+
+.comms__msg {
+  display: grid;
+  gap: 2px;
+  padding: 5px 8px;
+  border-left: 2px solid var(--c);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.comms__who {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c);
+}
+
+.ai-badge.comms__ai {
+  margin-left: 5px;
+  padding: 0 3px;
+  font-size: 8px;
+}
+
+.comms__round {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+  color: var(--cream-faint);
+}
+
+.comms__text {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--cream);
+  overflow-wrap: anywhere;
+}
+
+.comms__form {
+  display: flex;
+  gap: 6px;
+}
+
+.comms__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  background: rgba(4, 6, 12, 0.7);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.comms__input:focus {
+  outline: none;
+  border-color: var(--amber);
 }
 
 /* --- HUD ------------------------------------------------------------------ */
@@ -1964,6 +2100,9 @@ kbd {
 .svc--email { color: #a8c8ff; }
 .svc--r2 { color: #f6b26b; }
 .svc--limit { color: #d9d9d9; }
+.svc--agents { color: #ff9f8f; }
+.svc--ai { color: #d8f27a; }
+.svc--gateway { color: #f0a8e8; }
 
 .tcard__ray {
   display: block;
@@ -3052,6 +3191,11 @@ kbd {
 
 .standing__presence--away {
   opacity: 0.6;
+}
+
+.standing__presence--thinking {
+  color: var(--teal);
+  animation: breathe-svg 1.6s ease-in-out infinite;
 }
 
 .hud__code {
@@ -4164,11 +4308,28 @@ kbd {
   vertical-align: 1px;
 }
 
-.signed-badge.standing__rec {
+.signed-badge.standing__rec,
+.ai-badge.standing__rec {
   margin-left: 6px;
   padding: 0 4px;
   font-size: 8px;
   vertical-align: 1px;
+}
+
+/* Chapter 4: a seat an AI commander holds, or stands in for. */
+.ai-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--teal);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  text-transform: uppercase;
+  color: var(--teal);
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
 .setup__account {

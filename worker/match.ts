@@ -9,26 +9,37 @@
 // Chapter 3 adds play by mail: an alarm resolves each round at its deadline,
 // turn reports go out through a queue, replies to them arrive as emailed
 // orders, and a finished match is archived to R2.
+//
+// Chapter 4 adds AI commanders. Each round the object briefs one Agent per AI
+// seat (worker/commander.ts) and carries on; the Agents send their orders back
+// through aiOrders(). The same alarm makes sure no round waits on them for long.
 
 import { DurableObject } from "cloudflare:workers";
-import { FACTIONS, FACTION_IDS, MAPS, activeFactions, type FactionId, type GameState, type RoundReport, type StarMap } from "../engine";
+import { getAgentByName } from "agents";
+import { FACTIONS, FACTION_IDS, MAPS, activeFactions, type FactionId, type GameState, type Order, type RoundReport, type StarMap } from "../engine";
 import type { CreateMatchRequest, LobbyView, MatchView, ResolveCause, ServerMessage, ViewReason } from "../shared/match";
 import type { Player, TraceStep } from "../shared/api";
 import {
   MatchError,
+  aiFactions,
+  briefingFor,
   claimSeat,
   factionsFor,
   lobbyView,
   lockOrders,
   newMatch,
+  postMessage,
   reportSeats,
   resolveAtDeadline,
+  sealForSilentCommanders,
   statusOf,
   unlockOrders,
   viewFor,
   waitingOn,
+  wakeAt,
   type MatchRecord,
 } from "./match-logic";
+import { commanderName } from "./commander-logic";
 import { clientMessageSchema } from "./schemas";
 import { Tracer } from "./trace";
 import { mailToken, randomToken, sha256 } from "./crypto";
@@ -96,14 +107,18 @@ export class Match extends DurableObject<Env> {
   ): Promise<RpcResult<{ token: string; view: MatchView }>> {
     const token = randomToken();
     const hash = await sha256(token);
+    const fresh = await freshTokens();
     if (this.#match) return { ok: false, status: 409, error: "That match code is taken" };
-    const steps: TraceStep[] = [];
+    const trace = new Tracer(null);
     try {
       const match = newMatch(map, req, code, hash, Date.now(), player, origin);
-      steps.push({ service: "Durable Object", label: `Created match ${code}`, detail: `${match.mode} match, ${match.seats.length} seats` });
-      await this.#save(match, steps, { [INITIAL_KEY]: match.state });
-      log({ event: "match_created", code, mode: match.mode, factions: match.state.factions, deadline: match.deadline?.minutes ?? null });
-      return { ok: true, steps, token, view: viewFor(match, match.tokens[0]!.factions, new Set()) };
+      const ai = match.seats.filter((s) => s.ai).length;
+      trace.step("Durable Object", `Created match ${code}`, `${match.mode} match, ${match.seats.length} seats${ai ? `, ${ai} for AI commanders` : ""}`);
+      // Chapter 4: a local match, or an online one where AI commanders fill every other seat, starts now.
+      if (statusOf(match) === "playing") await this.#newRound(match, trace, fresh, null, { [INITIAL_KEY]: match.state });
+      else await this.#save(match, trace, { [INITIAL_KEY]: match.state });
+      log({ event: "match_created", code, mode: match.mode, factions: match.state.factions, deadline: match.deadline?.minutes ?? null, ai });
+      return { ok: true, steps: trace.finish().steps, token, view: viewFor(this.#match!, match.tokens[0]!.factions, new Set()) };
     } catch (err) {
       return failure(err);
     }
@@ -187,6 +202,46 @@ export class Match extends DurableObject<Env> {
   }
   // #endregion
 
+  // #region snippet:do-ai-orders
+  /**
+   * Chapter 4: an AI commander's orders, from its Agent. They go through the same
+   * lockOrders() as everyone's, after two checks: the seat still belongs to an AI
+   * commander (its person may have come back), and the round hasn't moved on.
+   */
+  async aiOrders(input: { faction: FactionId; round: number; orders: Order[]; message: string; steps: TraceStep[] }): Promise<{ ok: boolean; reason?: string }> {
+    const fresh = await freshTokens();
+    const m = this.#match;
+    if (!m) return { ok: false, reason: "no such match" };
+    const { faction } = input;
+    if (statusOf(m) !== "playing" || m.state.round !== input.round) return { ok: false, reason: `the match is on round ${m.state.round}` };
+    if (!aiFactions(m).includes(faction)) return { ok: false, reason: "a person commands that seat now" };
+    if (m.orders[faction]) return { ok: false, reason: "orders for that seat are already sealed" };
+
+    const trace = new Tracer(null);
+    trace.add(input.steps);
+    const map = this.#map(m.state.mapId);
+    // Post the commander's message first, so it belongs to the round it was written in.
+    // A message the channel refuses doesn't hold up the orders.
+    let spoken = m;
+    if (input.message) {
+      try {
+        spoken = postMessage(m, [faction], faction, input.message, Date.now(), "ai");
+      } catch (err) {
+        trace.step("Durable Object", "Left out the AI commander's message", err instanceof Error ? err.message : String(err));
+      }
+    }
+    const { match, resolved } = lockOrders(map, spoken, [faction], { [faction]: input.orders }, Date.now(), "ai");
+    trace.step("Durable Object", `Sealed orders from the ${FACTIONS[faction].short} AI commander`, resolved ? "they were the last ones in" : `waiting on ${waitingOn(match).length} more`);
+    if (resolved) await this.#newRound(match, trace, fresh, "ai");
+    else {
+      await this.#save(match, trace);
+      this.#broadcast({ reason: "ai" }, trace.finish());
+    }
+    log({ event: "ai_orders", code: m.code, faction, round: input.round, resolved });
+    return { ok: true };
+  }
+  // #endregion
+
   // --- Alarms (Chapter 3) -------------------------------------------------------
 
   // #region snippet:do-alarm
@@ -199,17 +254,38 @@ export class Match extends DurableObject<Env> {
     const fresh = await freshTokens();
     const m = this.#match;
     if (!m) return;
-    const due = resolveAtDeadline(this.#map(m.state.mapId), m, Date.now());
+    const map = this.#map(m.state.mapId);
+    const now = Date.now();
+
+    // Chapter 4: AI commanders that haven't answered in time get the rules commander's orders.
+    const silent = sealForSilentCommanders(map, m, now);
+    if (silent) {
+      const trace = new Tracer(null);
+      if (silent.sealed.length) {
+        const who = silent.sealed.map((f) => FACTIONS[f].short).join(", ");
+        trace.step("Alarm", "Stopped waiting for the AI commanders", `nothing from ${who}, so the rules commander gave their orders`);
+        log({ event: "ai_timeout", code: m.code, round: m.state.round, factions: silent.sealed });
+      }
+      if (silent.resolved) return this.#newRound(silent.match, trace, fresh, "ai");
+      // Saving moves the alarm on to the round's deadline, if there is one.
+      await this.#save(silent.match, trace);
+      if (silent.sealed.length) this.#broadcast({ reason: "ai" }, trace.finish());
+      return;
+    }
+
+    const due = resolveAtDeadline(map, m, now);
     if (!due) {
-      // An alarm for an older deadline: make sure the current one is set, then sleep again.
-      if (m.deadline?.at && statusOf(m) === "playing") await this.ctx.storage.setAlarm(m.deadline.at);
+      // An alarm for an older time: make sure the current one is set, then sleep again.
+      const at = wakeAt(m);
+      if (at && statusOf(m) === "playing") await this.ctx.storage.setAlarm(at);
       return;
     }
     const trace = new Tracer(null);
     const late = due.missing.map((f) => FACTIONS[f].short).join(", ");
     trace.step("Alarm", `Round ${m.state.round}'s deadline passed`, due.missing.length ? `no orders from ${late}, so their fleets held` : "every order was already in");
     trace.step("Engine", `Resolved round ${m.state.round}`, `${due.match.last!.report.events.length} events`);
-    log({ event: "round_deadline", code: m.code, round: m.state.round, missing: due.missing });
+    for (const f of due.standIns) trace.step("Durable Object", `An AI commander stands in for ${FACTIONS[f].short}`, "they missed two deadlines in a row; sealing orders takes the seat back");
+    log({ event: "round_deadline", code: m.code, round: m.state.round, missing: due.missing, standIns: due.standIns });
     await this.#newRound(due.match, trace, fresh, "deadline");
   }
   // #endregion
@@ -286,6 +362,12 @@ export class Match extends DurableObject<Env> {
           await this.#save(match, trace);
           this.#broadcast({ reason: "locked" }, trace.finish());
         }
+      } else if (message.type === "say") {
+        // Chapter 4: the comms channel. Everyone gets the message, AI commanders read it next round.
+        const match = postMessage(m, you, message.faction, message.text, Date.now());
+        trace.step("Durable Object", `Posted a message from ${FACTIONS[message.faction].short}`, `${match.comms!.at(-1)!.text.length} characters, the last ${match.comms!.length} kept`);
+        await this.#save(match, trace);
+        this.#broadcast({ reason: "message" }, trace.finish());
       } else {
         const match = unlockOrders(m, you, message.faction, Date.now());
         await this.#save(match, trace);
@@ -328,7 +410,7 @@ export class Match extends DurableObject<Env> {
    * resolved. Save it with its deadline (which sets the alarm), record and archive
    * a finished match, queue the turn reports, then tell everyone.
    */
-  async #newRound(match: MatchRecord, trace: Tracer, fresh: FreshTokens, cause: ResolveCause | null): Promise<void> {
+  async #newRound(match: MatchRecord, trace: Tracer, fresh: FreshTokens, cause: ResolveCause | null, extra?: Record<string, unknown>): Promise<void> {
     const seats = reportSeats(match);
     const round = match.state.round;
     const next: MatchRecord = {
@@ -337,13 +419,45 @@ export class Match extends DurableObject<Env> {
       mail: [...(match.mail ?? []).filter((t) => t.round >= round - 1), ...seats.map((s) => ({ hash: fresh[s.faction].hash, faction: s.faction, round }))],
     };
     const report = cause ? match.last?.report : undefined;
-    await this.#save(next, trace, report ? { [roundKey(report.round)]: report } : undefined);
+    await this.#save(next, trace, { ...extra, ...(report ? { [roundKey(report.round)]: report } : {}) });
     if (next.state.status === "finished") {
       if (this.#needsRecording()) await this.#record(trace);
       if (this.#needsArchiving()) await this.#archive(trace);
     }
     await this.#queueReports(seats, fresh, trace);
     this.#broadcast(cause ? { cause } : { reason: "joined" }, trace.finish());
+    // Chapter 4: everyone has the result, so now tell the AI commanders about the new round.
+    await this.#briefCommanders(trace);
+  }
+  // #endregion
+
+  // #region snippet:do-brief
+  /**
+   * Chapter 4: one Agent per AI seat, named after the match and faction, so each
+   * commander keeps its own journal for the whole match. brief() only schedules the
+   * thinking and returns, so this takes milliseconds, however slow the model is.
+   */
+  async #briefCommanders(trace: Tracer): Promise<void> {
+    const m = this.#match;
+    if (!m || statusOf(m) !== "playing") return;
+    const factions = aiFactions(m).filter((f) => !m.orders[f]);
+    if (factions.length === 0) return;
+    const map = this.#map(m.state.mapId);
+    const results = await Promise.allSettled(
+      factions.map(async (f) => {
+        const commander = await getAgentByName(this.env.COMMANDER, commanderName(m.code, f));
+        return commander.brief(briefingFor(m, f, map));
+      }),
+    );
+    const failed = factions.filter((_, i) => results[i]!.status === "rejected");
+    trace.step(
+      "Agents SDK",
+      `Briefed ${factions.length - failed.length} AI ${factions.length - failed.length === 1 ? "commander" : "commanders"} for round ${m.state.round}`,
+      failed.length ? `couldn't reach ${failed.map((f) => FACTIONS[f].short).join(", ")}; the alarm gives their orders if they don't answer` : "each one plans in its own Agent",
+    );
+    for (const [i, r] of results.entries()) {
+      if (r.status === "rejected") log({ event: "ai_brief_failed", code: m.code, faction: factions[i], message: String(r.reason) });
+    }
   }
   // #endregion
 
@@ -423,15 +537,21 @@ export class Match extends DurableObject<Env> {
    */
   async #save(match: MatchRecord, trace: TraceStep[] | Tracer, extra?: Record<string, unknown>): Promise<void> {
     const started = performance.now();
-    const before = this.#match?.deadline?.at ?? null;
-    const at = match.deadline?.at ?? null;
+    // Chapter 4: the alarm is for the deadline or the AI commanders' timeout, whichever comes first.
+    const before = this.#match ? wakeAt(this.#match) : null;
+    const at = wakeAt(match);
     const writes: Promise<unknown>[] = [this.ctx.storage.put({ ...extra, [STORAGE_KEY]: match })];
     if (at !== before) writes.push(at ? this.ctx.storage.setAlarm(at) : this.ctx.storage.deleteAlarm());
     await Promise.all(writes);
     this.#match = match;
     const steps: TraceStep[] = [{ service: "Storage", label: "Saved the match", ms: performance.now() - started, detail: "Durable Object storage (SQLite)" }];
-    if (at !== before && at) steps.push({ service: "Alarm", label: `Set for ${utc(at)}`, detail: "the object wakes itself then, even if nobody is connected" });
-    if (at !== before && !at && before) steps.push({ service: "Alarm", label: "Cancelled", detail: "the match is over" });
+    if (at !== before && at) {
+      const why = at === match.aiDue ? "in case an AI commander doesn't answer by then" : "the object wakes itself then, even if nobody is connected";
+      steps.push({ service: "Alarm", label: `Set for ${utc(at)}`, detail: why });
+    }
+    if (at !== before && !at && before) {
+      steps.push({ service: "Alarm", label: "Cancelled", detail: match.state.status === "finished" ? "the match is over" : "every AI commander has answered" });
+    }
     if (trace instanceof Tracer) trace.add(steps);
     else trace.push(...steps);
   }
