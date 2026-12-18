@@ -366,4 +366,4 @@ The AI commanders log structured JSON (`ai_turn`, `ai_turn_failed`, `ai_orders`,
 
 ## Next
 
-[Chapter 5: Tournaments](README.md#chapters) is next. Matches are still one-off, and nothing keeps track of how the game is played across all of them. Chapter 5 runs tournaments that last for days with Workflows, records every order in Analytics Engine, and puts the organisers' pages behind Cloudflare Access.
+[Chapter 5: Tournaments](05-tournaments.md) runs a bracket with Workflows, records resolved orders in Analytics Engine and puts the organiser page behind Cloudflare Access.

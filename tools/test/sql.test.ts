@@ -28,6 +28,23 @@ function finished(code: string, at: number, results: [string, string, "win" | "d
 }
 
 describe("D1 schema and queries", () => {
+  it("caps the field, preserves seeding after deletion and publishes one result per match", () => {
+    run(SQL.createTournament, "cup", "Rim Cup", 4, 2, 5, "https://game.example", 1);
+    for (const id of ["A", "B", "C", "D", "E"]) {
+      player(id, id);
+      run(SQL.enterTournament, "cup", id);
+      run(SQL.enterTournament, "cup", id);
+    }
+    expect(all(SQL.tournaments)[0]?.entered).toBe(4);
+    expect(all(SQL.entrants, "cup").map((e) => e.id)).toEqual(["A", "B", "C", "D"]);
+    run(SQL.fixture, "cup", 1, 1, "ABC234", 1, 4);
+    run(SQL.advance, "ABC234", 4, 0);
+    run(SQL.advance, "ABC234", 1, 1);
+    run("DELETE FROM players WHERE id = ?1", "D");
+    expect(all(SQL.entrants, "cup")[3]).toEqual({ seed: 4, id: null, callsign: "Former player" });
+    expect(all(SQL.games, "cup")[0]).toMatchObject({ winner: 4, draw: 0 });
+  });
+
   it("refuses a second callsign that differs only in case", () => {
     player("p1", "Nova");
     expect(() => player("p2", "NOVA")).toThrow(/UNIQUE constraint failed: players.callsign_key/);

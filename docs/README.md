@@ -12,8 +12,8 @@ Dominion of the Edge teaches the Cloudflare developer platform one chapter at a 
 | [1: Online matches](01-online-matches.md) | Durable Objects, WebSockets | Each match lives in a Durable Object, and players join from their own devices. | Built in |
 | [2: Players and data](02-players-and-data.md) | D1, Workers KV, Turnstile | Accounts, match history, a leaderboard, and maps that change without a deploy. | Built in |
 | [3: Play by mail](03-play-by-mail.md) | Alarms, Email Service, Queues, R2, Rate Limiting | Games that run over days, with round deadlines, turn reports by email and replay files. | Built in |
-| [4: AI commanders](04-ai-commanders.md) | Agents SDK, Workers AI, AI Gateway | AI players that read the board, talk on the comms channel and give their own orders, and stand in for absent commanders. | Playable now |
-| 5: Tournaments | Workflows, Analytics Engine, Access | Brackets that run for days, statistics from every game and a private admin area. | Next |
+| [4: AI commanders](04-ai-commanders.md) | Agents SDK, Workers AI, AI Gateway | AI players that read the board, talk on the comms channel and give their own orders, and stand in for absent commanders. | Built in |
+| [5: Tournaments](05-tournaments.md) | Workflows, Analytics Engine, Access | Four or eight players compete for a title. Organisers open registration and the game records opening statistics. | Playable now |
 
 The briefing text for every chapter, including the job each service does, is in [`src/chapters.ts`](../src/chapters.ts).
 

@@ -18,6 +18,8 @@ import {
 import type { CommsMessage, CreateMatchRequest, Deadline, LobbyView, MatchStatus, MatchView, SeatView } from "../shared/match";
 import { fallbackOrders, type Briefing } from "./commander-logic";
 import { cleanText } from "./text";
+import type { TournamentRules } from "../shared/tournament";
+import type { Entrant } from "./tournaments";
 
 export interface SeatRecord {
   faction: FactionId;
@@ -72,6 +74,7 @@ export interface MatchRecord {
    * the rules commander's orders for any that haven't answered. Null when none are pending.
    */
   aiDue?: number | null;
+  tournament?: { id: string; stage: number; slot: number; notifyAt?: number };
 }
 
 export interface MailToken {
@@ -159,6 +162,39 @@ export function newMatch(
   return startRoundClock(record, now);
 }
 
+export interface Duel {
+  id: string;
+  stage: number;
+  slot: number;
+  code: string;
+  map: StarMap;
+  rules: TournamentRules & { origin: string };
+  solar: Entrant;
+  cobalt: Entrant;
+}
+
+/** Both places are reserved and the clock runs even if nobody opens the board. */
+export function newDuel(input: Duel, now: number): MatchRecord {
+  const { id, stage, slot, code, rules, map, solar, cobalt } = input;
+  const match = newMatch(map, {
+    mode: "online", factions: ["solar", "cobalt"], creatorFaction: "solar",
+    commanders: { solar: solar.callsign, cobalt: cobalt.callsign },
+    maxRounds: rules.maxRounds, deadlineMinutes: rules.deadlineMinutes,
+  }, code, "", now, null, rules.origin);
+  match.tournament = { id, stage, slot };
+  match.tokens = [];
+  match.seats = match.seats.map((s) => ({ ...s, claimed: true, playerId: s.faction === "solar" ? solar.id : cobalt.id }));
+  return startRoundClock(match, now);
+}
+
+export function openDuel(m: MatchRecord, faction: FactionId, playerId: string | undefined, hash: string): MatchRecord {
+  if (!m.tournament || !playerId || !m.seats.some((s) => s.faction === faction && s.playerId === playerId)) {
+    throw new MatchError("Only the registered commander can take that seat");
+  }
+  const tokens = m.tokens.filter((t) => !t.factions.includes(faction));
+  return { ...m, tokens: [...tokens, { hash, factions: [faction] }] };
+}
+
 // #region snippet:logic-deadline
 /**
  * Chapter 3: starts the clock on the current round. Called when the last seat is
@@ -194,7 +230,7 @@ export function resolveAtDeadline(map: StarMap, m: MatchRecord, now: number): { 
 
 /** Chapter 4: when the object next needs waking: the round's deadline or the AI timeout, whichever is first. */
 export function wakeAt(m: MatchRecord): number | null {
-  const times = [m.deadline?.at, m.aiDue].filter((t): t is number => typeof t === "number");
+  const times = [m.deadline?.at, m.aiDue, m.tournament?.notifyAt].filter((t): t is number => typeof t === "number");
   return times.length ? Math.min(...times) : null;
 }
 
@@ -425,6 +461,7 @@ export function viewFor(m: MatchRecord, you: readonly FactionId[], connected: Re
     replay: Boolean(m.archived),
     ranked,
     comms: m.comms ?? [],
+    tournamentId: m.tournament?.id,
   };
 }
 // #endregion
@@ -445,5 +482,6 @@ export function lobbyView(m: MatchRecord): LobbyView {
       ai: Boolean(ai),
     })),
     deadlineMinutes: m.deadline?.minutes ?? null,
+    tournamentId: m.tournament?.id,
   };
 }

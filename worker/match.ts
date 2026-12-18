@@ -28,6 +28,9 @@ import {
   lobbyView,
   lockOrders,
   newMatch,
+  newDuel,
+  openDuel,
+  type Duel,
   postMessage,
   reportSeats,
   resolveAtDeadline,
@@ -50,6 +53,7 @@ import { replyAddress, type EmailOrdersResult } from "./inbox";
 import { parseOrders } from "./orders-text";
 import { receipt, turnReport, utc, type EmailContent } from "./reports";
 import { SQL } from "./sql";
+import { writeOrders } from "./analytics";
 
 /** Kept on each WebSocket so it survives hibernation (max 16 KB). */
 interface Attachment {
@@ -125,6 +129,22 @@ export class Match extends DurableObject<Env> {
   }
   // #endregion
 
+  async startDuel(input: Duel): Promise<boolean> {
+    const fresh = await freshTokens();
+    if (this.#match) {
+      const t = this.#match.tournament;
+      return t?.id === input.id && t.stage === input.stage && t.slot === input.slot;
+    }
+    const match = newDuel(input, Date.now());
+    await this.#newRound(match, new Tracer(null), fresh, null, { [INITIAL_KEY]: match.state });
+    return true;
+  }
+
+  async duelResult(id: string): Promise<FactionId[] | null> {
+    const m = this.#match;
+    return m?.tournament?.id === id && m.state.status === "finished" ? m.state.winners : null;
+  }
+
   // #region snippet:do-join
   async join(faction: FactionId, commander: string, player: Player | null): Promise<RpcResult<{ token: string }>> {
     const token = randomToken();
@@ -134,6 +154,11 @@ export class Match extends DurableObject<Env> {
     if (!m) return { ok: false, status: 404, error: "No match with that code" };
     const trace = new Tracer(null);
     try {
+      if (m.tournament) {
+        await this.#save(openDuel(m, faction, player?.id, hash), trace);
+        trace.step("Durable Object", "Opened your tournament seat", FACTIONS[faction].short);
+        return { ok: true, steps: trace.finish().steps, token };
+      }
       const match = claimSeat(m, faction, commander, hash, Date.now(), player);
       trace.step("Durable Object", `Seated ${FACTIONS[faction].short}`, "stored a hash of the new seat token");
       // Chapter 3: taking the last seat starts round 1, with its deadline and turn reports.
@@ -254,6 +279,7 @@ export class Match extends DurableObject<Env> {
     const fresh = await freshTokens();
     const m = this.#match;
     if (!m) return;
+    if (m.tournament?.notifyAt) return this.#notify(new Tracer(null));
     const map = this.#map(m.state.mapId);
     const now = Date.now();
 
@@ -419,15 +445,50 @@ export class Match extends DurableObject<Env> {
       mail: [...(match.mail ?? []).filter((t) => t.round >= round - 1), ...seats.map((s) => ({ hash: fresh[s.faction].hash, faction: s.faction, round }))],
     };
     const report = cause ? match.last?.report : undefined;
+    if (next.tournament && next.state.status === "finished") {
+      next.tournament = { ...next.tournament, notifyAt: Date.now() + 60_000 };
+    }
     await this.#save(next, trace, { ...extra, ...(report ? { [roundKey(report.round)]: report } : {}) });
+    if (report) {
+      try {
+        const opening = next.state.status === "finished" ? await this.ctx.storage.get<RoundReport>(roundKey(1)) : undefined;
+        writeOrders(this.env.ORDERS, next, report, opening);
+        trace.step("Analytics Engine", `Sent ${report.orders.length} fleet orders`, opening ? "also sent each opening and its result" : "resolved orders only");
+      } catch {
+        trace.step("Analytics Engine", "Couldn't send order statistics");
+      }
+    }
     if (next.state.status === "finished") {
       if (this.#needsRecording()) await this.#record(trace);
       if (this.#needsArchiving()) await this.#archive(trace);
+      if (next.tournament) await this.#notify(trace);
     }
     await this.#queueReports(seats, fresh, trace);
     this.#broadcast(cause ? { cause } : { reason: "joined" }, trace.finish());
     // Chapter 4: everyone has the result, so now tell the AI commanders about the new round.
     await this.#briefCommanders(trace);
+  }
+  // #endregion
+
+  // #region snippet:do-notify
+  async #notify(trace: Tracer) {
+    const m = this.#match;
+    const t = m?.tournament;
+    if (!m || !t?.notifyAt) return;
+    try {
+      const instance = await this.env.TOURNAMENTS.get(t.id);
+      await instance.sendEvent({ type: `finished-${m.code}`, payload: { code: m.code } });
+      trace.step("Workflows", "Sent the match result", `Stage ${t.stage}, match ${t.slot}`);
+    } catch {
+      // The deadline alarm now belongs to the notification. The workflow can also read the board on timeout.
+      if (Date.now() < t.notifyAt + 5 * 60_000) {
+        trace.step("Workflows", "Couldn't signal the bracket", "the alarm will retry");
+        await this.ctx.storage.setAlarm(Date.now() + 60_000);
+        return;
+      }
+      log({ event: "bracket_notification_failed", code: m.code });
+    }
+    await this.#save({ ...this.#match!, tournament: { ...t, notifyAt: undefined } }, trace);
   }
   // #endregion
 

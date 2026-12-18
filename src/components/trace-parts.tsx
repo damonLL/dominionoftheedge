@@ -26,6 +26,9 @@ export const SERVICE_CLASS: Record<string, string> = {
   "Agents SDK": "svc--agents",
   "Workers AI": "svc--ai",
   "AI Gateway": "svc--gateway",
+  Workflows: "svc--agents",
+  "Analytics Engine": "svc--ai",
+  Access: "svc--gateway",
 };
 
 const BROWSER_STEP: Record<string, string> = {
@@ -45,7 +48,8 @@ const BROWSER_STEP: Record<string, string> = {
 export function lessonFor(entry: TraceEntry): Lesson | undefined {
   if (entry.method === "WS") return LESSONS[`WS ${entry.path}`];
   if (!entry.server && entry.steps.length > 0) return LESSONS.page;
-  const path = entry.path.split("?")[0]!.replace(/^\/api\/matches\/[A-Za-z0-9]{6}/, "/api/matches/:code");
+  const path = entry.path.split("?")[0]!.replace(/^\/api\/matches\/[A-Za-z0-9]{6}/, "/api/matches/:code")
+    .replace(/^\/api\/tournaments\/[a-f0-9-]+$/i, "/api/tournaments/:id");
   return LESSONS[`${entry.method} ${path}`];
 }
 

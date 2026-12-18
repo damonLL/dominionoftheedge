@@ -45,6 +45,7 @@ export interface CommsMessage {
 
 /** What one connection sees. Never includes another seat's sealed orders. */
 export interface MatchView {
+  tournamentId?: string;
   code: string;
   mode: MatchMode;
   status: MatchStatus;
@@ -74,6 +75,7 @@ export interface Deadline {
 
 /** Public information about a match, for the join screen. No secrets. */
 export interface LobbyView {
+  tournamentId?: string;
   code: string;
   mode: MatchMode;
   status: MatchStatus;

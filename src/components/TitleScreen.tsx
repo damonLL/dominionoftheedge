@@ -7,6 +7,7 @@ import { GitHubLink, UnofficialNotice } from "./About";
 
 export function TitleScreen(props: {
   onStart: () => void;
+  onTournaments: () => void;
   onRules: () => void;
   onDisplay: () => void;
   onManual: (chapter: number) => void;
@@ -46,6 +47,7 @@ export function TitleScreen(props: {
           <button className="btn btn--primary btn--large" onClick={props.onStart} disabled={!props.ready}>
             {props.ready ? "Begin campaign" : "Contacting the Worker…"}
           </button>
+          <button className="btn btn--ghost btn--large" onClick={props.onTournaments}>Tournaments</button>
           <button className="btn btn--ghost btn--large" onClick={props.onRules}>Rules briefing</button>
           <button className="btn btn--ghost btn--large" onClick={props.onDisplay}>Display</button>
         </div>

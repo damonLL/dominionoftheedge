@@ -176,6 +176,8 @@ export const LESSONS: Record<string, Lesson> = {
       "Durable Object",
       "Storage",
       { name: "Alarm", skipped: "Only matches with a round deadline set one", ifUsed: true },
+      "Analytics Engine",
+      { name: "Workflows", skipped: "Only a finished tournament match wakes a bracket", ifUsed: true },
       { name: "D1", skipped: "Only when an online match with signed-in players ends", ifUsed: true },
       { name: "KV", skipped: "Only when an online match with signed-in players ends", ifUsed: true },
       { name: "R2", skipped: "Only when a match ends", ifUsed: true },
@@ -189,7 +191,7 @@ export const LESSONS: Record<string, Lesson> = {
       "Chapter 2: when an online match ends, the object writes the result to D1 for every signed-in seat, reruns the leaderboard query once and publishes the answer to KV, all before it tells anyone. If D1 is unreachable it says so in this trace and tries again the next time someone connects. Both inserts use ON CONFLICT DO NOTHING, so a retry can't count a match twice.",
       "Chapter 3: in a match with a round deadline, saving the new round also moves the object's alarm to the next deadline, and the turn reports go on a queue instead of being sent here. When any match ends, the object gathers every round from its storage into one replay file and writes it to R2.",
     ],
-    snippets: ["do-new-round", "do-record", "record-result", "sql-record", "do-archive", "r2-put", "do-broadcast"],
+    snippets: ["do-new-round", "analytics-orders", "do-notify", "do-record", "record-result", "sql-record", "do-archive", "r2-put", "do-broadcast"],
     docs: [
       { label: "Rules of Durable Objects", href: "https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/" },
       { label: "D1 batch()", href: "https://developers.cloudflare.com/d1/worker-api/d1-database/#batch" },
@@ -406,7 +408,7 @@ const AI_COMMANDER_LESSON: Lesson = {
   more: [
     "Each AI seat has its own Agent, named after the match and the faction. An Agent is a Durable Object with extras: scheduling with retries, and its own SQLite database, where this commander keeps a journal of each round. A retry finds the round in the journal and sends the same orders without asking the model again.",
     "Before calling the model, the Agent takes one turn from today's allowance in D1, with a single INSERT ... ON CONFLICT DO UPDATE ... WHERE that only adds one while the day is under AI_DAILY_TURNS. Past that, or if the model fails, the rules commander chooses instead, and the match carries on.",
-    "AI Gateway counts every request, its tokens and its cost in its analytics, and a rate limit on the gateway caps the whole game. collectLog: false keeps each request out of the gateway's logs, because prompts include what players wrote.",
+    "AI Gateway counts requests, tokens and cost. D1 caps daily turns. The game sets collectLog: false because prompts include what players wrote.",
     "The match's alarm is the safety net: if an AI commander hasn't answered 90 seconds after the round starts, the object seals the rules commander's orders for it.",
   ],
   snippets: ["do-brief", "agent-brief", "agent-plan", "agent-think", "commander-schema", "commander-parse", "do-ai-orders", "sql-ai-turn"],
@@ -432,6 +434,30 @@ LESSONS["WS message"] = {
   ...LESSONS["WS say"],
   short: "Someone posted on the comms channel, and the Durable Object pushed it to every seat.",
   hops: ["Durable Object", "Every player"],
+};
+
+const bracketLesson: Lesson = {
+  title: "A bracket that remembers the winners",
+  short: "D1 keeps the public draw. The last entry starts a Workflow for the whole tournament.",
+  hops: ["Browser", "Worker", "D1"],
+  body: "Registration order sets the seeds. Each match starts with two reserved seats and a deadline. When a match finishes, its Durable Object sends an event to the Workflow. The Workflow reads the saved result and pairs the winners in bracket order, even when the matches finish out of order.",
+  more: [
+    "The Workflow saves the codes in a step before starting matches. If a step retries, the same codes lead back to the same Durable Objects.",
+    "Analytics Engine gets one point per fleet after the round resolves. At the end it gets each faction's first round with its final result. That lets you compare openings without storing callsigns in the dataset.",
+    "Anyone can follow the draw. The organiser page uses Cloudflare Access to decide who may open registration.",
+  ],
+  snippets: ["wrangler-tournaments", "worker-tournaments", "workflow-stage", "workflow-result", "do-notify", "analytics-orders", "organiser-access"],
+  docs: [
+    { label: "Workflow events", href: "https://developers.cloudflare.com/workflows/build/events-and-parameters/" },
+    { label: "Analytics Engine SQL", href: "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/" },
+    { label: "Access paths", href: "https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/" },
+  ],
+};
+LESSONS["GET /api/tournaments"] = bracketLesson;
+LESSONS["GET /api/tournaments/:id"] = bracketLesson;
+LESSONS["POST /api/tournaments/:id"] = {
+  ...bracketLesson,
+  hops: [...bracketLesson.hops, { name: "Workflows", ifUsed: true, skipped: "The field hasn't just filled" }],
 };
 
 export const TIMER_NOTE = {

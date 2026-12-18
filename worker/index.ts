@@ -39,9 +39,14 @@ import { receiveOrders } from "./inbox";
 import { withinApiLimit } from "./limits";
 import { deliverMail, type MailMessage } from "./mail";
 import { SQL } from "./sql";
+import { newCode } from "./crypto";
+import { publicBracket, readBracket } from "./tournaments";
+import { organiser } from "./organiser";
+import type { TournamentList, TournamentResponse } from "../shared/tournament";
 import { MATCH_CODE, type CreateMatchResponse, type JoinResponse, type LobbyResponse } from "../shared/match";
 
 export { Match } from "./match";
+export { TournamentWorkflow } from "./tournament-workflow";
 // Chapter 4: the AI commanders' Agent class. Durable Object classes are exported from the entry point.
 export { Commander } from "./commander";
 
@@ -339,6 +344,41 @@ app.get("/matches/:code/replay", async (c) => {
 });
 // #endregion
 
+app.route("/organiser", organiser);
+
+app.get("/tournaments", async (c) => {
+  const trace = c.get("trace");
+  const { results } = await trace.timeAsync("D1", "Read recent tournaments", () =>
+    c.env.DB.prepare(SQL.tournaments).all<TournamentList["tournaments"][number]>());
+  c.header("Cache-Control", "no-store");
+  return c.json({ tournaments: results, trace: trace.finish() } satisfies TournamentList);
+});
+
+// #region snippet:worker-tournaments
+app.on(["GET", "POST"], "/tournaments/:id", async (c) => {
+  const trace = c.get("trace");
+  const id = c.req.param("id");
+  if (!z.uuid().safeParse(id).success) throw new HTTPException(400, { message: "Invalid tournament link" });
+  const entering = c.req.method === "POST";
+  const player = entering ? await signedInPlayer(c) : await playerForSession(c.env, getCookie(c, SESSION_COOKIE), trace);
+  if (entering && player) {
+    await trace.timeAsync("D1", "Claimed a seed if available", () => c.env.DB.prepare(SQL.enterTournament).bind(id, player.id).run());
+  }
+  const data = await trace.timeAsync("D1", "Read the bracket", () => readBracket(c.env, id));
+  if (!data) throw new HTTPException(404, { message: "Tournament not found" });
+  const tournament = publicBracket(data, player?.id);
+  if (entering && !tournament.yourSeed) throw new HTTPException(409, { message: "The field is full" });
+  if (entering && tournament.entrants.length === tournament.size && !tournament.games.length) {
+    const { errors } = await trace.timeAsync("Workflows", "Started the bracket", () =>
+      c.env.TOURNAMENTS.createBatch({ instances: [{ id }] }));
+    // Concurrent or repeated entries can both see a full field. 10405 means it already started.
+    if (errors.some((e) => e.code !== 10405)) throw new HTTPException(503, { message: "Couldn't start the bracket. Try again." });
+  }
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ tournament, trace: trace.finish() } satisfies TournamentResponse);
+});
+// #endregion
+
 app.notFound((c) => c.json({ error: `No API route for ${c.req.method} ${c.req.path}` }, 404));
 
 app.onError((err, c) => {
@@ -349,12 +389,6 @@ app.onError((err, c) => {
 
 function fail(c: Context<AppEnv>, res: Extract<RpcResult<object>, { ok: false }>) {
   return c.json({ error: res.error }, res.status);
-}
-
-// Codes skip 0, O, 1 and I so they're easy to read out loud.
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function newCode(): string {
-  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHABET[b % ALPHABET.length]).join("");
 }
 
 // Check the code here so a bad one never costs a Durable Object request.

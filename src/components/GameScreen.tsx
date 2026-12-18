@@ -380,6 +380,7 @@ export function GameScreen(props: {
       )}
       {showVictory && game.winners && (
         <VictoryOverlay
+          tournamentId={view.tournamentId}
           game={game}
           ranked={online ? view.seats.filter((s) => s.ranked).length : null}
           aiSeats={view.seats.filter((s) => s.ai).length}

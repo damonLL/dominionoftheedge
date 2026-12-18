@@ -5,6 +5,26 @@
 // are numbered (?1, ?2) and always bound, never pasted into the string.
 
 export const SQL = {
+  createTournament: `INSERT INTO tournaments (id, name, size, rounds, minutes, origin, created_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+  tournaments: `SELECT id, name, size, champion,
+    (SELECT COUNT(*) FROM tournament_entries WHERE tournament = t.id) AS entered
+    FROM tournaments t ORDER BY created_at DESC LIMIT 20`,
+  tournament: `SELECT id, name, size, rounds AS maxRounds, minutes AS deadlineMinutes, champion, origin
+    FROM tournaments WHERE id = ?1`,
+  // Count and claim in one statement. Two requests can't both get the last seat.
+  enterTournament: `INSERT INTO tournament_entries (tournament, seed, player)
+    SELECT t.id, COUNT(e.seed) + 1, ?2 FROM tournaments t LEFT JOIN tournament_entries e ON t.id = e.tournament
+    WHERE t.id = ?1 GROUP BY t.id HAVING COUNT(e.seed) < t.size
+    ON CONFLICT(tournament, player) DO NOTHING`,
+  entrants: `SELECT e.seed, e.player AS id, COALESCE(p.callsign, 'Former player') AS callsign
+    FROM tournament_entries e LEFT JOIN players p ON p.id = e.player WHERE tournament = ?1 ORDER BY seed`,
+  games: `SELECT stage, slot, code, solar, cobalt, winner, draw FROM tournament_games WHERE tournament = ?1 ORDER BY stage, slot`,
+  fixture: `INSERT INTO tournament_games (tournament, stage, slot, code, solar, cobalt)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(tournament, stage, slot) DO NOTHING`,
+  advance: `UPDATE tournament_games SET winner = ?2, draw = ?3 WHERE code = ?1 AND winner IS NULL`,
+  champion: `UPDATE tournaments SET champion = ?2 WHERE id = ?1 AND champion IS NULL`,
+
   insertPlayer: "INSERT INTO players (id, callsign, callsign_key, created_at) VALUES (?1, ?2, ?3, ?4)",
   insertSession: "INSERT INTO sessions (token_hash, player_id, created_at) VALUES (?1, ?2, ?3)",
   deleteSession: "DELETE FROM sessions WHERE token_hash = ?1",

@@ -69,7 +69,11 @@ export default defineConfig(({ command, mode }) => {
             config.vars = { ...config.vars, EMAIL_DOMAIN: emailDomain };
             config.addresses = [`orders@${emailDomain}`];
           }
-          config.vars = { ...config.vars, ...ai };
+          config.vars = {
+            ...config.vars, ...ai,
+            ACCESS_ISSUER: (env.DOE_ACCESS_ISSUER ?? "").trim().replace(/\/$/, ""),
+            ACCESS_AUD: (env.DOE_ACCESS_AUD ?? "").trim(),
+          };
           if (noModelInDev) delete config.ai;
           config.ratelimits = config.ratelimits.map((r) =>
             limits[r.name] ? { ...r, simple: { ...r.simple, limit: limits[r.name]! } } : r,

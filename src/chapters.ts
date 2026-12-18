@@ -180,7 +180,7 @@ export const CHAPTERS: Chapter[] = [
   {
     n: 4,
     title: "AI commanders",
-    status: "current",
+    status: "done",
     patch: "patch-04-navigator",
     summary:
       "Play against AI commanders, or fill the seats nobody took. Each one reads the board, talks on the match's comms channel and gives its own orders. A commander who misses two deadlines in a row gets an AI stand-in until they come back. Matches with AI commanders aren't ranked.",
@@ -200,24 +200,26 @@ export const CHAPTERS: Chapter[] = [
       {
         name: "AI Gateway",
         what: "One place to measure, cache and rate limit the calls your app makes to AI models.",
-        role: "Every AI turn goes through it, so its analytics show requests, tokens and cost for the whole game, and a rate limit on the gateway caps them. The game asks it not to log the requests, because prompts include what players wrote.",
+        role: "Its analytics show requests, tokens and cost. D1 caps the daily turns. The game asks the gateway not to log the requests because prompts include what players wrote.",
         href: "https://developers.cloudflare.com/ai-gateway/",
       },
     ],
     tryIt:
       "On the setup screen, make one or more seats an AI commander and start a match. The Signal log shows the match briefing each commander's Agent, then each AI turn: the D1 allowance check, the Workers AI call with its tokens, and the orders being checked. Say something on the comms channel and see how the commanders answer next round.",
     note: {
-      title: "What Chapter 5 adds",
-      body: "Matches are still one-off. Chapter 5 runs tournaments that last for days, keeps statistics from every order ever given, and puts the organisers' pages behind a login.",
+      title: "What Chapter 5 added",
+      body: "A match can now earn you a place in the next round of a tournament.",
     },
     files: ["worker/commander.ts", "worker/commander-logic.ts", "worker/match.ts", "worker/match-logic.ts", "migrations/0003_ai_usage.sql", "wrangler.jsonc"],
   },
   {
     n: 5,
     title: "Tournaments",
-    status: "next",
+    status: "current",
     patch: "patch-05-citadel",
-    summary: "Brackets that run for days, statistics from every game played and a private area for organisers.",
+    summary: "Four or eight commanders play head to head. Win your match to advance. If you draw, the earlier entrant goes through.",
+    tryIt: "Open Tournaments and pick a bracket. Enter with your callsign or follow the results. When the last seat fills, open the Signal log to see how the matches start. Each resolved round also shows the orders sent to Analytics Engine.",
+    files: ["worker/tournament-workflow.ts", "worker/bracket.ts", "worker/analytics.ts", "worker/organiser.ts", "worker/match.ts", "migrations/0004_tournaments.sql"],
     services: [
       {
         name: "Workflows",

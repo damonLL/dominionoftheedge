@@ -4,6 +4,7 @@ import { api, seats, type SavedSeat } from "./api";
 import { loadAccount, useAccount } from "./account";
 import { recordPageLoad } from "./trace";
 import { TitleScreen } from "./components/TitleScreen";
+import { Tournaments } from "./components/Tournaments";
 import { SetupScreen, type SetupResult } from "./components/SetupScreen";
 import { MatchScreen } from "./components/MatchScreen";
 import { JoinScreen } from "./components/JoinScreen";
@@ -19,6 +20,7 @@ import { OPEN_PRIVACY } from "./components/About";
 
 type Screen =
   | { kind: "title" }
+  | { kind: "tournaments"; id?: string }
   | { kind: "setup" }
   | { kind: "join"; code: string }
   | { kind: "match"; code: string; seat: SavedSeat }
@@ -31,6 +33,8 @@ type Dialog = "signup" | "leaderboard" | "account" | "privacy";
  * Chapter 3: /email/confirm and /email/stop are the links in emails, and /privacy opens the privacy note.
  */
 function screenFromUrl(): Screen {
+  const bracket = location.pathname.match(/^\/tournaments(?:\/([a-f0-9-]+))?\/?$/i);
+  if (bracket) return { kind: "tournaments", id: bracket[1] };
   const link = location.pathname.match(/^\/email\/(confirm|stop)\/?$/);
   const token = new URLSearchParams(location.search).get("token");
   if (link && token) return { kind: "email", link: link[1] as "confirm" | "stop", token };
@@ -114,7 +118,13 @@ export function App() {
     setScreen({ kind: "match", code: res.code, seat });
   };
 
+  const tournaments = (id?: string) => {
+    go(id ? `/tournaments/${id}` : "/tournaments");
+    setScreen({ kind: "tournaments", id });
+  };
+
   const quit = () => {
+    if (screen.kind === "match" && screen.seat.tournamentId) return tournaments(screen.seat.tournamentId);
     go("/");
     setScreen({ kind: "setup" });
   };
@@ -127,6 +137,7 @@ export function App() {
         <TitleScreen
           ready={!!map}
           onStart={() => setScreen({ kind: "setup" })}
+          onTournaments={() => tournaments()}
           onRules={() => setShowRules(true)}
           onDisplay={openDisplay}
           onManual={setManual}
@@ -134,6 +145,16 @@ export function App() {
           onLeaderboard={openLeaderboard}
           onAccount={openAccount}
         />
+      )}
+      {screen.kind === "tournaments" && (
+        <Tournaments key={screen.id ?? "list"} id={screen.id} onSelect={tournaments} onSignUp={openSignUp}
+          onHome={() => { go("/"); setScreen({ kind: "title" }); }}
+          onPlay={(code, token) => {
+            const seat: SavedSeat = { token, play: "online", tournamentId: screen.id };
+            seats.set(code, seat);
+            go(`/match/${code}`);
+            setScreen({ kind: "match", code, seat });
+          }} />
       )}
       {screen.kind === "email" && (
         <EmailLinkScreen

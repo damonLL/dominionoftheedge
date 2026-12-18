@@ -15,7 +15,7 @@ export interface PrivacySection {
 export const PRIVACY_UPDATED = "December 2026";
 
 export function privacyIntro(host: string): string {
-  return `This copy of Dominion of the Edge, at ${host}, is a personal, non-commercial project run by ${AUTHOR}. It keeps as little about you as it can, and nothing is sold, shared or used for advertising. There are no analytics or tracking scripts.`;
+  return `This copy of Dominion of the Edge, at ${host}, is a personal, non-commercial project run by ${AUTHOR}. The game records order statistics on the server. It has no tracking scripts and sells no data.`;
 }
 
 export const PRIVACY_SECTIONS: PrivacySection[] = [
@@ -50,6 +50,13 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
       "Messages on a match's comms channel are stored in that match, the last 40 of them, for as long as the match exists. Every commander in the match can read them. They aren't part of the replay.",
       "In a match with AI commanders, each AI turn sends the board, the last round's results, the latest comms messages and the commander names to a Workers AI model on Cloudflare, through Cloudflare AI Gateway. The gateway counts the requests, their tokens and their cost, and is told not to log them. Cloudflare lists the model the game uses, Llama 3.3 70B, as zero data retention, and Workers AI doesn't use prompts or replies to train models.",
       "Each AI commander keeps a journal of its own plans, orders and messages for the match it plays in, in its own Durable Object, for as long as the match exists.",
+    ],
+  },
+  {
+    title: "Tournaments and order statistics",
+    paragraphs: [
+      "Entering a tournament makes your callsign, seed, match codes and results public. D1 keeps the draw. The Workflow uses player IDs and callsigns to reserve the seats. Deleting your player replaces your name on the draw with Former player. Matches already created and their replays keep their commander names.",
+      "For every match, including guest games, the server sends resolved fleet orders and outcomes to Analytics Engine, which keeps them for three months. It also records each faction's opening with its final result. Those statistics include the map, game mode and faction, but no match codes, player IDs, callsigns, messages or email addresses.",
     ],
   },
   {

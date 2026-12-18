@@ -51,7 +51,8 @@ export function JoinScreen(props: { code: string; callsign: string | null; onJoi
         <div className="eyebrow eyebrow--lit">Incoming transmission</div>
         <h1 className="lobby__code">{props.code}</h1>
         {!lobby && !error && <p className="lobby__text">Looking up the match…</p>}
-        {lobby && open.length === 0 && (
+        {lobby?.tournamentId && <p className="lobby__text">This match has reserved seats. <a href={`/tournaments/${lobby.tournamentId}`}>Open the bracket to play.</a></p>}
+        {lobby && !lobby.tournamentId && open.length === 0 && (
           <p className="lobby__text">
             Every seat in this match is taken. If one of them is yours, open the link in the browser you joined from.
           </p>

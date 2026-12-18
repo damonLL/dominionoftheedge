@@ -1,6 +1,12 @@
 // Random tokens and hashes, used for seat tokens (Chapter 1) and session
 // cookies (Chapter 2). Only the hash of a token is ever stored.
 
+// Codes skip 0, O, 1 and I so they're easy to read out loud.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export function newCode(): string {
+  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHABET[b % ALPHABET.length]).join("");
+}
+
 // #region snippet:do-token
 /** 32 random bytes, base64url. Handed to the player once; only its hash is stored. */
 export function randomToken(): string {

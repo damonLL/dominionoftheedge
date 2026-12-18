@@ -6,6 +6,7 @@ import { FactionMark } from "./FactionMark";
 import { SiteFooter } from "./About";
 
 export function VictoryOverlay(props: {
+  tournamentId?: string;
   game: GameState;
   /** Online matches only: how many seats were held by signed-in players. */
   ranked: number | null;
@@ -54,7 +55,7 @@ export function VictoryOverlay(props: {
             ))}
         </ul>
         <div className="victory__actions">
-          <button className="btn btn--primary" onClick={onNewGame}>New campaign</button>
+          <button className="btn btn--primary" onClick={onNewGame}>{props.tournamentId ? "Back to bracket" : "New campaign"}</button>
           <button className="btn btn--ghost" onClick={onClose}>Review the map</button>
           {ranked !== null && <button className="btn btn--ghost" onClick={props.onLeaderboard}>Leaderboard</button>}
           {props.replay && (

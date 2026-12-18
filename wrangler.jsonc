@@ -2,7 +2,7 @@
 // Every Cloudflare service the game uses is declared here as a "binding".
 // Chapter 0 used the Worker and static assets. Chapter 1 adds a Durable Object,
 // Chapter 2 adds D1, KV and Turnstile, Chapter 3 adds Queues, Email Service and R2,
-// and Chapter 4 adds Agents, Workers AI and AI Gateway. Chapter 5 adds Workflows.
+// and Chapter 4 adds Agents, Workers AI and AI Gateway. Chapter 5 adds tournaments.
 // The "#region snippet:" comments mark excerpts shown in the game (tools/snippets.ts).
 //
 // Nothing in this file is tied to one Cloudflare account, so anyone can clone the repo
@@ -92,6 +92,13 @@
   "ai": { "binding": "AI" },
   // #endregion
 
+  // #region snippet:wrangler-tournaments
+  "workflows": [
+    { "binding": "TOURNAMENTS", "name": "dominion-tournaments", "class_name": "TournamentWorkflow" }
+  ],
+  "analytics_engine_datasets": [{ "binding": "ORDERS", "dataset": "dominion_orders" }],
+  // #endregion
+
   // #region snippet:wrangler-vars
   // EMAIL_DOMAIN (Chapter 3): the domain the game emails from and takes replies on.
   // vite.config.ts fills it in from DOE_EMAIL_DOMAIN in .env. Left empty, every email
@@ -102,6 +109,8 @@
   // AI_DAILY_TURNS caps the model calls per day (UTC), counted in D1. 60 turns of the default
   // model fit in Workers AI's free daily allowance. All three can be set in .env (vite.config.ts).
   "vars": {
+    "ACCESS_ISSUER": "",
+    "ACCESS_AUD": "",
     "EMAIL_DOMAIN": "",
     "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "AI_GATEWAY": "default",

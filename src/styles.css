@@ -72,6 +72,35 @@ kbd {
   font-size: 0.82em;
 }
 
+/* Chapter 5: the tournament register and the draw. */
+.cups {
+  height: 100%; overflow-y: auto;
+  background: radial-gradient(ellipse at 75% 0, #142840, transparent 65%), var(--deep);
+}
+.cups__sheet { margin: auto; width: min(1040px, 92%); padding: clamp(20px, 5vh, 65px) 0; }
+.cups nav, .cups header, .cups__row, .cups__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cups nav button:first-child { margin-right: auto; }
+.cups header { margin: 30px 0 20px; border-block: 1px solid var(--line-strong); padding: 24px 0; gap: 22px; }
+.cups header img { width: clamp(72px, 13vw, 144px); }
+.cups header > div { flex: 1 1 230px; min-width: 0; }
+.cups h1 { font: 400 clamp(23px, 4vw, 44px)/1.2 var(--font-display); margin: 9px 0; overflow-wrap: anywhere; }
+.cups__sheet p { color: var(--cream-dim); font-size: 17px; }
+.cups header p { margin: 0; }
+.cups__sheet [role="alert"] { color: var(--danger); }
+.cups__actions, .cups__champion { color: var(--teal); margin: 24px 0; }
+.cups__row, .cups__field li, .cups article {
+  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--amber);
+  padding: 16px; margin-bottom: 12px; overflow-wrap: anywhere; font-size: 18px;
+}
+.cups__row { width: 100%; justify-content: space-between; text-align: left; cursor: pointer; }
+.cups__row:hover { background: var(--panel-hi); border-color: var(--amber); }
+.cups__row span, .cups__sheet small { font: 13px var(--font-mono); color: var(--amber); }
+.cups__stages, .cups__field { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 18px; }
+.cups__field { padding: 0; list-style: none; gap: 4px 16px; }
+.cups article > div { margin: 6px 0; }
+.cups article > a { font-size: 14px; }
+.cups__winner { color: var(--good); font-weight: 700; }
+
 /* --- Film grain and CRT scanlines over everything -------------------------- */
 
 .grain,

@@ -17,6 +17,7 @@ import type {
 } from "../shared/api";
 import type { CreateMatchRequest, CreateMatchResponse, JoinRequest, JoinResponse, LobbyResponse } from "../shared/match";
 import { recordTrace } from "./trace";
+import type { TournamentList, TournamentResponse } from "../shared/tournament";
 
 async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const started = performance.now();
@@ -54,6 +55,8 @@ async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "
 }
 
 export const api = {
+  tournaments: () => call<TournamentList>("GET", "/api/tournaments"),
+  tournament: (id: string, enter = false) => call<TournamentResponse>(enter ? "POST" : "GET", `/api/tournaments/${id}`),
   getMap: () => call<MapResponse>("GET", "/api/map"),
   createMatch: (req: CreateMatchRequest) => call<CreateMatchResponse>("POST", "/api/matches", req),
   getLobby: (code: string) => call<LobbyResponse>("GET", `/api/matches/${code}`),
@@ -78,6 +81,7 @@ export const replayUrl = (code: string) => `/api/matches/${code}/replay`;
 
 /** Seat tokens are kept in this browser so a reload reconnects to the same seat. */
 export interface SavedSeat {
+  tournamentId?: string;
   token: string;
   /** How this device plays the match. The server only knows "local" or "online". */
   play: "online" | "hotseat" | "sandbox";
