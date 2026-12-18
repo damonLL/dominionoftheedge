@@ -2,7 +2,7 @@
 
 Chapter 3 let a match run for days, but every seat still needed a person. You couldn't play alone, a seat nobody took kept the match in the lobby, and a commander who stopped replying held their fleets every round until the match ended. This chapter adds AI commanders. Each one is an Agent, built with the Agents SDK, that reads the board, talks on the match's comms channel and gives its own orders, which come from a Workers AI model through AI Gateway. They fill seats from the start, and they stand in for a commander who misses two deadlines in a row until that commander comes back.
 
-Play it at [dominionoftheedge.dev](https://dominionoftheedge.dev), or run it locally with `npm run dev`. On the setup screen, switch one or more seats from **Person** to **AI commander** and start the match. Write something on the comms channel under your orders, seal them, and watch the AI commander's answer arrive a few seconds later. Its route in the Signal log starts at **Agents SDK** and passes through **Workers AI** and **AI Gateway**.
+Play it at [dominionoftheedge.dev](https://dominionoftheedge.dev), or run it locally with `npm run dev`. Choose **Begin campaign**, keep **Online** selected and pick **1 AI opponent**. Press **You** on the faction you want to command. For a mixed game, choose **Invite** on another faction and share the join code with a friend. Write something on the comms channel under your orders, seal them, and watch the AI commander's answer arrive a few seconds later. Its route in the Signal log starts at **Agents SDK** and passes through **Workers AI** and **AI Gateway**.
 
 ## What runs where
 

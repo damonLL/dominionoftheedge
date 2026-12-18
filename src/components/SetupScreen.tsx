@@ -3,7 +3,7 @@ import { SiteFooter } from "./About";
 import { FACTIONS, FACTION_IDS, type FactionId } from "../../engine";
 import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
-import { FactionMark, MARK_NAMES } from "./FactionMark";
+import { FactionMark } from "./FactionMark";
 import { deadlineLength } from "./Deadline";
 
 export type PlayMode = "online" | "hotseat" | "sandbox";
@@ -24,11 +24,20 @@ export interface SetupResult {
 /** Chapter 3: round deadline choices, in minutes. Five minutes is long enough to watch an alarm fire. */
 const DEADLINES: (number | null)[] = [null, 5, 24 * 60, 3 * 24 * 60];
 
-const MODE_NOTE: Record<PlayMode, string> = {
-  online:
-    "Online: you get a join code to send to the other commanders. Each of you plays from your own device, and the match starts when every seat is taken.",
-  hotseat: "Pass and play: commanders take turns on this device. The screen hides each player's orders from the others.",
-  sandbox: "Sandbox: you command every faction and see all orders. Good for exploring the rules.",
+type Role = "you" | "ai" | "invite" | "person" | "off";
+type Roster = Record<FactionId, Role>;
+const ROLES: Record<PlayMode, Role[]> = {
+  online: ["you", "ai", "invite", "off"],
+  hotseat: ["person", "ai", "off"],
+  sandbox: ["you", "off"],
+};
+const LABEL = { you: "You", ai: "AI", invite: "Invite", person: "Person", off: "Off" };
+const STATUS = { you: "Your faction", ai: "AI commander", invite: "Open seat", person: "Local player", off: "Sitting out" };
+const MODES = [["online", "Online"], ["hotseat", "Pass and play"], ["sandbox", "Sandbox"]] as const;
+const MODE_NOTE = {
+  online: "Choose You to switch factions. AI plays automatically. Invite leaves a seat for a friend.",
+  hotseat: "Take turns on this device. Choose Person for each local player or AI for a computer opponent.",
+  sandbox: "You control every active faction and see all orders. Pick at least two factions to try out the rules.",
 };
 
 const DEFAULT_NAMES: Record<FactionId, string> = {
@@ -47,45 +56,51 @@ export function SetupScreen(props: {
 }) {
   const { callsign } = props;
   const palette = usePalette();
-  const [picked, setPicked] = useState<FactionId[]>(["solar", "ultraviolet"]);
-  const [names, setNames] = useState<Record<FactionId, string>>(() => (callsign ? { ...DEFAULT_NAMES, solar: callsign } : DEFAULT_NAMES));
+  const [names, setNames] = useState(DEFAULT_NAMES);
+  const [myName, setMyName] = useState<string | null>(null);
   const [maxRounds, setMaxRounds] = useState(12);
   const [mode, setMode] = useState<PlayMode>("online");
-  const [mine, setMine] = useState<FactionId>("solar");
   const [deadline, setDeadline] = useState<number | null>(null);
-  // Chapter 4: which factions an AI commander plays. Sandbox has none: you command every faction there.
-  const [aiSeats, setAiSeats] = useState<FactionId[]>([]);
-  const aiIn = mode === "sandbox" ? [] : aiSeats.filter((f) => picked.includes(f) && !(mode === "online" && f === mine));
-  const isAi = (f: FactionId) => aiIn.includes(f);
-  // Someone has to play: in pass and play, the last seat for a person can't become an AI seat.
-  const canBeAi = (f: FactionId) => picked.includes(f) && !(mode === "online" && f === mine) && (isAi(f) || picked.filter((p) => !isAi(p)).length > 1);
-  const setAi = (f: FactionId, on: boolean) => setAiSeats((a) => (on ? [...a.filter((x) => x !== f), f] : a.filter((x) => x !== f)));
-
-  // Your callsign follows you to whichever faction you command, unless you've typed another name.
-  const pickMine = (f: FactionId) => {
-    if (callsign) {
-      setNames((n) => ({
-        ...n,
-        [mine]: n[mine] === callsign ? DEFAULT_NAMES[mine] : n[mine],
-        [f]: n[f] === DEFAULT_NAMES[f] ? callsign : n[f],
-      }));
-    }
-    setMine(f);
-  };
+  const [rosters, setRosters] = useState<Record<PlayMode, Roster>>({
+    online: { solar: "you", cobalt: "off", viridian: "off", ultraviolet: "invite" },
+    hotseat: { solar: "person", cobalt: "off", viridian: "off", ultraviolet: "person" },
+    sandbox: { solar: "you", cobalt: "off", viridian: "off", ultraviolet: "you" },
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const online = mode === "online";
+  const roster = rosters[mode];
+  const mine = FACTION_IDS.find((f) => rosters.online[f] === "you")!;
+  const factions = FACTION_IDS.filter((f) => roster[f] !== "off");
+  const ai = factions.filter((f) => roster[f] === "ai");
+  const invites = factions.filter((f) => roster[f] === "invite").length;
+  const commanders = online ? { ...names, [mine]: myName ?? callsign ?? DEFAULT_NAMES[mine] } : names;
+  const problem = factions.length < 2 ? "Choose at least two factions to start." :
+    ai.length === factions.length ? "Choose Person for at least one faction." : null;
 
-  const toggle = (f: FactionId) =>
-    setPicked((p) => (p.includes(f) ? (p.length > 2 ? p.filter((x) => x !== f) : p) : [...p, f]));
+  function assign(f: FactionId, role: Role) {
+    const next = { ...roster };
+    // Swap roles so moving to an AI seat keeps the same number of opponents.
+    if (online && role === "you") next[mine] = roster[f];
+    next[f] = role;
+    setRosters({ ...rosters, [mode]: next });
+  }
+
+  function preset(opponents: 1 | 2 | 3, role: "ai" | "invite") {
+    const rivals = FACTION_IDS.filter((f) => f !== mine);
+    // Keep existing opponents first, then add inactive factions in display order.
+    const seats = [...rivals.filter((f) => roster[f] !== "off"), ...rivals.filter((f) => roster[f] === "off")];
+    const next = { ...roster };
+    seats.forEach((f, i) => { next[f] = i < opponents ? role : "off"; });
+    setRosters({ ...rosters, online: next });
+  }
 
   const launch = async () => {
+    if (problem || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const factions = FACTION_IDS.filter((f) => picked.includes(f));
-      const creatorFaction = factions.includes(mine) ? mine : factions[0]!;
-      const ai = factions.filter((f) => isAi(f) && !(mode === "online" && f === creatorFaction));
-      await props.onLaunch({ factions, commanders: names, maxRounds, mode, creatorFaction, deadlineMinutes: mode === "online" ? deadline : null, ai });
+      await props.onLaunch({ factions, commanders, maxRounds, mode, creatorFaction: mine, deadlineMinutes: online ? deadline : null, ai });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -96,51 +111,65 @@ export function SetupScreen(props: {
     <div className="setup">
       <div className="setup__inner">
         <header className="setup__head">
-          <div className="eyebrow eyebrow--lit">Mission setup</div>
-          <h1 className="setup__title">Choose who fights for the Edge</h1>
-          <p className="setup__sub">Pick two to four factions. Every seat is equal; the map is mirrored corner to corner.</p>
+          <h1 className="setup__title">Mission setup</h1>
+          <fieldset className="seg">
+            <legend>Play mode</legend>
+            {MODES.map(([id, label]) => (
+              <label key={id} className={`seg__opt ${mode === id ? "seg__opt--on" : ""}`}>
+                <input type="radio" name="mode" checked={mode === id} onChange={() => setMode(id)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
         </header>
 
+        {online && (
+          <div className="setup__presets" role="group" aria-label="Quick setup">
+            <span className="eyebrow">Quick setup</span>
+            {([1, 2, 3] as const).map((count) => (
+              <button key={count} className="btn btn--ghost" aria-pressed={!invites && ai.length === count} onClick={() => preset(count, "ai")}>
+                {count} AI {count === 1 ? "opponent" : "opponents"}
+              </button>
+            ))}
+            <button className="btn btn--ghost" aria-pressed={invites === 1 && !ai.length} onClick={() => preset(1, "invite")}>Invite a friend</button>
+          </div>
+        )}
+        <h2 className="setup__roster" aria-live="polite">
+          {online ? <>You command <strong style={{ color: palette.faction[mine] }}>{FACTIONS[mine].name}</strong></> : "Choose your factions"}
+        </h2>
+        <p className="setup__sub">{MODE_NOTE[mode]}</p>
         <ul className="factions">
           {FACTION_IDS.map((f) => {
-            const on = picked.includes(f);
+            const role = roster[f];
+            const yours = online && role === "you";
+            const name = FACTIONS[f].short;
             return (
-              <li key={f} className={`fcard ${on ? "fcard--on" : ""}`} style={{ "--c": palette.faction[f] } as React.CSSProperties}>
-                <button className="fcard__toggle" onClick={() => toggle(f)} aria-pressed={on}>
+              <li key={f} className={`fcard fcard--${role}`} style={{ "--c": palette.faction[f] } as React.CSSProperties}>
+                <div className="fcard__identity">
+                  <span className="fcard__state">{STATUS[role]}</span>
                   <Emblem faction={f} size={96} />
                   <span className="fcard__name">
                     <FactionMark faction={f} size={11} /> {FACTIONS[f].name}
                   </span>
                   <span className="fcard__motto">{FACTIONS[f].motto}</span>
-                  <span className="fcard__state">
-                    {on ? "✓ In play" : "Sitting out"} · {MARK_NAMES[f]} mark
-                  </span>
-                </button>
-                <label className="fcard__field">
-                  <span>Commander{isAi(f) ? " (AI)" : ""}</span>
-                  <input
-                    value={names[f]}
-                    disabled={!on || (mode === "online" && f !== mine && !isAi(f))}
-                    placeholder={mode === "online" && f !== mine && !isAi(f) ? "Chosen when they join" : undefined}
-                    maxLength={24}
-                    onChange={(e) => setNames({ ...names, [f]: e.target.value })}
-                  />
-                </label>
-                {mode !== "sandbox" && (
-                  <div className="fcard__who" role="group" aria-label={`Who commands the ${FACTIONS[f].short} fleets`}>
-                    <button className={`fcard__who-opt ${on && !isAi(f) ? "fcard__who-opt--on" : ""}`} aria-pressed={on && !isAi(f)} disabled={!on} onClick={() => setAi(f, false)}>
-                      Person
+                </div>
+                <div className="fcard__who" role="group" aria-label={`${name} commander`}>
+                  {ROLES[mode].map((option) => (
+                    <button key={option} className="fcard__who-opt" aria-pressed={role === option}
+                      disabled={yours && option !== "you"} onClick={() => assign(f, option)}>
+                      {LABEL[option]}
                     </button>
-                    <button
-                      className={`fcard__who-opt ${isAi(f) ? "fcard__who-opt--on" : ""}`}
-                      aria-pressed={isAi(f)}
-                      disabled={!canBeAi(f)}
-                      title={mode === "online" && f === mine ? "This is your seat" : undefined}
-                      onClick={() => setAi(f, true)}
-                    >
-                      AI commander
-                    </button>
-                  </div>
+                  ))}
+                </div>
+                {role === "invite" || role === "off" ? (
+                  <p className="fcard__hint">{role === "invite" ? "Share the join code after you create the match." : "Choose a role above to add this faction."}</p>
+                ) : (
+                  <label className="fcard__field">
+                    <span>{yours ? "Your name" : role === "ai" ? "AI name" : "Commander name"}</span>
+                    <input value={commanders[f]} maxLength={24} placeholder={DEFAULT_NAMES[f]}
+                      aria-label={`${name} commander name`}
+                      onChange={(e) => yours ? setMyName(e.target.value) : setNames({ ...names, [f]: e.target.value })} />
+                  </label>
                 )}
               </li>
             );
@@ -157,32 +186,6 @@ export function SetupScreen(props: {
               </label>
             ))}
           </fieldset>
-          <fieldset className="seg">
-            <legend>Play mode</legend>
-            {(
-              [
-                ["online", "Online"],
-                ["hotseat", "Pass and play"],
-                ["sandbox", "Sandbox"],
-              ] as const
-            ).map(([id, label]) => (
-              <label key={id} className={`seg__opt ${mode === id ? "seg__opt--on" : ""}`}>
-                <input type="radio" name="mode" checked={mode === id} onChange={() => setMode(id)} />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-          {mode === "online" && (
-            <fieldset className="seg">
-              <legend>You command</legend>
-              {FACTION_IDS.filter((f) => picked.includes(f)).map((f) => (
-                <label key={f} className={`seg__opt ${mine === f ? "seg__opt--on" : ""}`} style={{ "--c": palette.faction[f] } as React.CSSProperties}>
-                  <input type="radio" name="mine" checked={mine === f} onChange={() => pickMine(f)} />
-                  <FactionMark faction={f} size={10} /> {FACTIONS[f].short}
-                </label>
-              ))}
-            </fieldset>
-          )}
           {mode === "online" && (
             <fieldset className="seg">
               <legend>Round deadline</legend>
@@ -194,58 +197,32 @@ export function SetupScreen(props: {
               ))}
             </fieldset>
           )}
-          <div className="setup__notes">
-            <p className="setup__mode-note">{MODE_NOTE[mode]}</p>
-            {aiIn.length > 0 && (
-              <p className="setup__mode-note">
-                AI commanders: each one is an Agent that asks a Workers AI model for its orders every round and talks on the
-                match's comms channel. The engine checks every order, so they play by the same rules as you.
-                {mode === "online" && picked.length - aiIn.length === 1 ? " Every other seat is an AI commander, so the match starts at once." : ""}
-              </p>
-            )}
-            {mode === "online" && deadline !== null && (
-              <p className="setup__mode-note">
-                Play by mail: each round resolves {deadlineLength(deadline)} after it starts, with the orders sealed by then, and
-                fleets without orders hold. Signed-in commanders who add an email address get a turn report every round and can
-                reply with their orders.
-              </p>
-            )}
-            {mode === "online" && (
-              <p className="setup__account">
-                {callsign && aiIn.length > 0 ? (
-                  <>
-                    Signed in as <strong>{callsign}</strong>. Matches with AI commanders aren't ranked, so this one won't change the
-                    leaderboard.
-                  </>
-                ) : callsign ? (
-                  <>
-                    Signed in as <strong>{callsign}</strong>. When this match ends, your result is recorded in D1 and counts
-                    for the leaderboard.
-                  </>
-                ) : (
-                  "Playing as a guest, so this match won't be recorded. Sign up on the title screen to appear on the leaderboard."
-                )}
-              </p>
-            )}
-          </div>
+          {online && deadline !== null && <p className="setup__mode-note">Fleets without orders hold at the deadline. Add a confirmed email address to play by mail.</p>}
         </div>
 
         {error && <p className="setup__error" role="alert">{error}</p>}
-
-        <footer className="setup__foot">
-          <span className="setup__foot-left">
-            <button className="btn btn--ghost" onClick={props.onBack}>Back</button>
-            <button className="btn btn--ghost" onClick={props.onDisplay}>Display and accessibility</button>
-          </span>
-          <button className="btn btn--primary btn--large" onClick={launch} disabled={busy}>
-            {busy
-              ? "Asking a Durable Object for a new galaxy…"
-              : mode === "online" && picked.length - aiIn.length === 1
-                ? `Start against ${aiIn.length} AI ${aiIn.length === 1 ? "commander" : "commanders"}`
-                : mode === "online"
-                  ? `Create an online match for ${picked.length}`
-                  : `Launch with ${picked.length} factions`}
+        <div className="setup__launch">
+          <div role="status">
+            {problem ? <strong className="setup__error">{problem}</strong> : <>
+              <strong>{online ? `You: ${FACTIONS[mine].short}` : `${factions.length} factions`}
+                {ai.length > 0 && ` · ${ai.length} AI`}
+                {invites > 0 && ` · ${invites} open ${invites === 1 ? "seat" : "seats"}`}
+                {` · ${maxRounds} rounds`}</strong>
+              <p className="setup__mode-note">
+                {invites ? "Starts when everyone joins." : "Starts immediately."}
+                {online && (ai.length ? " Matches with AI are unranked." : callsign ? ` Ranked as ${callsign}.` : " Guests don't appear on the leaderboard.")}
+              </p>
+            </>}
+          </div>
+          <button className="btn btn--primary btn--large" onClick={launch} disabled={busy || !!problem}>
+            {busy ? "Creating match..." : problem ? "Start match" : invites ? "Create match and get code" :
+              online ? `Start against ${ai.length} AI ${ai.length === 1 ? "commander" : "commanders"}` :
+              mode === "hotseat" ? "Start pass and play" : "Start sandbox"}
           </button>
+        </div>
+        <footer className="setup__foot">
+          <button className="btn btn--ghost" onClick={props.onBack}>Back</button>
+          <button className="btn btn--ghost" onClick={props.onDisplay}>Display and accessibility</button>
         </footer>
         <SiteFooter />
       </div>

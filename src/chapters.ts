@@ -205,7 +205,7 @@ export const CHAPTERS: Chapter[] = [
       },
     ],
     tryIt:
-      "On the setup screen, make one or more seats an AI commander and start a match. The Signal log shows the match briefing each commander's Agent, then each AI turn: the D1 allowance check, the Workers AI call with its tokens, and the orders being checked. Say something on the comms channel and see how the commanders answer next round.",
+      "Choose Online, then 1 AI opponent. Press You on the faction you want and start the match. The Signal log shows the match briefing each commander's Agent, then each AI turn: the D1 allowance check, the Workers AI call with its tokens, and the orders being checked. Say something on the comms channel and see how the commanders answer next round.",
     note: {
       title: "What Chapter 5 added",
       body: "A match can now earn you a place in the next round of a tournament.",
