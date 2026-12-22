@@ -53,9 +53,10 @@ describe("D1 schema and queries", () => {
   it("finds the player for a session hash, and nothing once it's deleted", () => {
     player("p1", "Nova");
     run(SQL.insertSession, "hash-1", "p1", 1);
-    expect(db.prepare(SQL.playerBySession).get("hash-1")).toEqual({ id: "p1", callsign: "Nova" });
+    expect(db.prepare(SQL.playerBySession).get("hash-1", 0)).toEqual({ id: "p1", callsign: "Nova" });
+    expect(db.prepare(SQL.playerBySession).get("hash-1", 1)).toBeUndefined();
     run(SQL.deleteSession, "hash-1");
-    expect(db.prepare(SQL.playerBySession).get("hash-1")).toBeUndefined();
+    expect(db.prepare(SQL.playerBySession).get("hash-1", 0)).toBeUndefined();
   });
 
   it("won't store a session for a player who doesn't exist", () => {
@@ -180,7 +181,7 @@ describe("Chapter 3: email addresses and deleting a player", () => {
 
   // Chapter 4
   it("hands out AI turns until the day's allowance is used, then none", () => {
-    const take = (day: string, limit: number) => db.prepare(SQL.takeAiTurn).get(day, limit);
+    const take = (day: string, limit: number) => db.prepare(SQL.takeAiTurn).get(day, limit, "owner", 12, "game", 18);
     expect(take("2026-12-16", 2)).toEqual({ turns: 1 });
     expect(take("2026-12-16", 2)).toEqual({ turns: 2 });
     expect(take("2026-12-16", 2)).toBeUndefined();
@@ -191,5 +192,45 @@ describe("Chapter 3: email addresses and deleting a player", () => {
     expect(all("SELECT turns, input_tokens, output_tokens, neurons FROM ai_usage WHERE day = '2026-12-16'")).toEqual([
       { turns: 2, input_tokens: 3500, output_tokens: 350, neurons: 169.5 },
     ]);
+  });
+
+  it("charges accepted reservations once, honours existing usage and resets owner and game budgets at midnight", () => {
+    run("INSERT INTO ai_usage(day, turns) VALUES ('today', 5)");
+    const take = (owner: string, game: string, day = "today") => db.prepare(SQL.takeAiTurn).get(day, 9, owner, 2, game, 1);
+    expect(take("A", "first")).toEqual({ turns: 6 });
+    expect(take("A", "first")).toBeUndefined();
+    expect(take("A", "second")).toEqual({ turns: 7 });
+    expect(take("A", "third")).toBeUndefined();
+    expect(take("B", "third")).toEqual({ turns: 8 });
+    expect(take("B", "fourth")).toEqual({ turns: 9 });
+    expect(take("C", "fifth")).toBeUndefined();
+    expect(take("A", "first", "tomorrow")).toEqual({ turns: 1 });
+    expect(all("SELECT day FROM ai_reservations")).toEqual([{ day: "tomorrow" }]);
+    expect(all("SELECT turns FROM ai_usage WHERE day = ?1", "today")).toEqual([{ turns: 9 }]);
+  });
+
+  it("returns lobby capacity on release or expiry, independently of other creators", () => {
+    const reserve = (ticket: string, owner: string, now: number) => db.prepare(SQL.reserveLobby).get(ticket, owner, now + 10, now, 1);
+    expect(reserve("one", "A", 1)).toBeDefined();
+    expect(reserve("two", "A", 2)).toBeUndefined();
+    expect(reserve("three", "B", 3)).toBeDefined();
+    run(SQL.releaseLobby, "one");
+    expect(reserve("two", "A", 4)).toBeDefined();
+    expect(reserve("four", "B", 13)).toBeDefined();
+    run(SQL.clearLobbies, 13);
+    expect(all("SELECT ticket FROM open_lobbies ORDER BY ticket")).toEqual([{ ticket: "four" }, { ticket: "two" }]);
+  });
+
+  it("closes registration before the last entry or lets the tournament start, never both", () => {
+    for (const id of ["a", "b"]) run(SQL.createTournament, id, id, 4, 2, 5, "https://game.example", 1);
+    for (const name of ["A", "B", "C", "D"]) {
+      player(name, name);
+      run(SQL.enterTournament, "a", name);
+    }
+    expect(all(SQL.registrations).map((t) => t.id)).toEqual(["b"]);
+    expect(run(SQL.cancelRegistration, "a").changes).toBe(0);
+    expect(run(SQL.cancelRegistration, "b").changes).toBe(1);
+    expect(run(SQL.enterTournament, "b", "A").changes).toBe(0);
+    expect(all(SQL.registrations)).toEqual([]);
   });
 });

@@ -1051,6 +1051,18 @@ kbd {
   border-top: 1px solid var(--line);
 }
 
+.comms__muted { display: flex; flex-wrap: wrap; gap: 4px; }
+.comms__mute, .comms__muted button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 3px 5px;
+  font: 12px var(--font-mono);
+  color: var(--cream-dim);
+  text-decoration: underline;
+}
+.comms__mute:hover, .comms__muted button:hover { color: var(--amber); }
+.setup__check { padding: 8px 0 20px; color: var(--cream); }
 .comms__head {
   display: flex;
   align-items: baseline;

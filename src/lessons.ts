@@ -77,11 +77,14 @@ export const LESSONS: Record<string, Lesson> = {
       "Browser",
       "Worker",
       "Rate limit",
-      { name: "D1", skipped: "Only asked when you have a session cookie", ifUsed: true },
+      { name: "Turnstile", skipped: "Ordinary match starts need no extra check", ifUsed: true },
+      { name: "D1", skipped: "No session or waiting lobby", ifUsed: true },
       "KV",
       "Durable Object",
       "Storage",
+      { name: "Alarm", skipped: "No scheduled work", ifUsed: true },
       { name: "Agents SDK", skipped: "Only matches with AI commanders brief any", ifUsed: true },
+      { name: "Analytics Engine", skipped: "Only successful starts", ifUsed: true },
     ],
     body:
       "The Worker picked a six-character code and called env.MATCH.getByName(code). Every call with that name, from anywhere in the world, reaches the same single instance, so the match has exactly one copy and it lives there. The object saved the match in its own storage and returned your seat token.",
@@ -90,8 +93,9 @@ export const LESSONS: Record<string, Lesson> = {
       "The object stores only a SHA-256 hash of the token. The token itself exists in one place, this browser's localStorage, so a reload reconnects you to the same seat. It's hidden below for the same reason you'd hide a password.",
       "Chapter 2: if you're signed in, the Worker looks up your session in D1 first, so your seat is tied to your player and the result can be recorded. It also reads the map from KV and hands the match its own copy, so publishing a new map later can't change a game in progress.",
       "Chapter 4: a match with AI seats that's ready to play briefs one Agent per AI commander before it answers. Each brief only schedules the commander's planning, so it takes milliseconds.",
+      "Chapter 6: a burst of starts can trigger a Turnstile check. D1 counts waiting lobbies. An alarm closes a lobby after a week or an unfinished game after 30 days without activity if it has no deadline.",
     ],
-    snippets: ["worker-create", "do-create", "wrangler-do", "do-brief"],
+    snippets: ["worker-check", "worker-create", "defence-expiry", "do-create", "wrangler-do", "do-brief"],
     docs: [
       { label: "What are Durable Objects?", href: "https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/" },
       { label: "Namespace and getByName", href: "https://developers.cloudflare.com/durable-objects/api/namespace/" },
@@ -132,14 +136,15 @@ export const LESSONS: Record<string, Lesson> = {
   "WS connect": {
     title: "A WebSocket that can sleep",
     short: "The Worker handed your WebSocket to the match's Durable Object.",
-    hops: ["Browser", "Worker", "Durable Object"],
+    hops: ["Browser", "Worker", "Rate limit", "Durable Object"],
     body:
       "The Worker checked the request and passed the upgrade to the match's Durable Object, which accepted it with ctx.acceptWebSocket(). That is the Hibernation API: while nobody is sending orders, the object can leave memory and the connection stays open. Hibernated objects aren't billed for duration. The first message is your view of the match.",
     more: [
-      "The Worker only checks that this is a WebSocket upgrade with a token, then calls the object's fetch(). The object hashes the token, compares it with the hashes it stored and works out which fleets you command.",
+      "The browser offers a protocol and a seat token during the handshake. The Worker checks the browser origin and connection rate. The object checks the seat and accepts only the protocol name. The URL contains no seat token.",
+      "Each socket keeps its message counter in its attachment. The counter survives hibernation, so the match can sleep between orders.",
       "From here on, messages on this socket go straight to the Durable Object. The Worker isn't involved again until you reconnect.",
     ],
-    snippets: ["worker-socket", "do-accept", "client-connect"],
+    snippets: ["worker-socket", "defence-socket", "do-accept", "client-connect"],
     docs: [
       { label: "WebSockets in Durable Objects", href: "https://developers.cloudflare.com/durable-objects/best-practices/websockets/" },
       { label: "WebSocket Hibernation API", href: "https://developers.cloudflare.com/durable-objects/api/state/#acceptwebsocket" },
@@ -407,11 +412,11 @@ const AI_COMMANDER_LESSON: Lesson = {
     "When the round started, the match's Durable Object briefed this commander's Agent with what every player can see: the board, last round and the comms channel, never anyone's sealed orders. The Agent scheduled its planning with this.schedule(), so the match didn't wait, then asked a Workers AI model for orders through AI Gateway. JSON mode limited the answer to a schema listing each fleet's legal orders, and the Agent checked every one anyway before handing them to the match.",
   more: [
     "Each AI seat has its own Agent, named after the match and the faction. An Agent is a Durable Object with extras: scheduling with retries, and its own SQLite database, where this commander keeps a journal of each round. A retry finds the round in the journal and sends the same orders without asking the model again.",
-    "Before calling the model, the Agent takes one turn from today's allowance in D1, with a single INSERT ... ON CONFLICT DO UPDATE ... WHERE that only adds one while the day is under AI_DAILY_TURNS. Past that, or if the model fails, the rules commander chooses instead, and the match carries on.",
+    "D1 checks the game, match and creator allowances together. Only a successful reservation charges the daily count. If the model or the allowance check is unavailable, the rules commander chooses the orders.",
     "AI Gateway counts requests, tokens and cost. D1 caps daily turns. The game sets collectLog: false because prompts include what players wrote.",
     "The match's alarm is the safety net: if an AI commander hasn't answered 90 seconds after the round starts, the object seals the rules commander's orders for it.",
   ],
-  snippets: ["do-brief", "agent-brief", "agent-plan", "agent-think", "commander-schema", "commander-parse", "do-ai-orders", "sql-ai-turn"],
+  snippets: ["do-brief", "agent-brief", "agent-plan", "agent-think", "defence-budget", "sql-ai-turn", "sql-charge", "commander-schema", "commander-parse", "do-ai-orders"],
   docs: AI_DOCS,
 };
 

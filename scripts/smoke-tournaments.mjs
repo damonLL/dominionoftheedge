@@ -41,8 +41,7 @@ async function play(game) {
       const { token } = await api(join, game[faction], { faction, commander: "" });
       const url = new URL(`/api/matches/${game.code}/socket`, base);
       url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
-      url.searchParams.set("token", token);
-      const ws = new WebSocket(url);
+      const ws = new WebSocket(url, ["doe.v1", `seat.${token}`]);
       sockets.push(ws);
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Error("Match timed out")), 15000);

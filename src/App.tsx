@@ -104,6 +104,7 @@ export function App() {
     // Online, the other people choose their own names when they join. AI seats are named here.
     const named = online ? [r.creatorFaction, ...r.ai] : r.factions;
     const res = await api.createMatch({
+      turnstile: r.turnstile,
       mode: online ? "online" : "local",
       factions: r.factions,
       maxRounds: r.maxRounds,
@@ -169,6 +170,7 @@ export function App() {
       )}
       {screen.kind === "setup" && (
         <SetupScreen
+          siteKey={siteKey}
           callsign={account.player?.callsign ?? null}
           onLaunch={launch}
           onBack={() => setScreen({ kind: "title" })}

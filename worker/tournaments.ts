@@ -2,7 +2,7 @@ import type { Fixture, Tournament, TournamentRules } from "../shared/tournament"
 import { SQL } from "./sql";
 
 export type Entrant = { seed: number; id: string | null; callsign: string };
-type Details = TournamentRules & { id: string; name: string; origin: string; champion: number | null };
+type Details = TournamentRules & { id: string; name: string; origin: string; champion: number | null; cancelled: number };
 
 export async function readBracket(env: Env, id: string) {
   const [details, entrants, games] = await env.DB.batch([
@@ -18,7 +18,7 @@ export async function readBracket(env: Env, id: string) {
 export function publicBracket(data: NonNullable<Awaited<ReturnType<typeof readBracket>>>, playerId?: string): Tournament {
   const { rules, entrants, games } = data;
   return {
-    id: rules.id, name: rules.name, size: rules.size, maxRounds: rules.maxRounds,
+    id: rules.id, name: rules.name, size: rules.size, maxRounds: rules.maxRounds, cancelled: !!rules.cancelled,
     deadlineMinutes: rules.deadlineMinutes, champion: rules.champion,
     entrants: entrants.map((e) => e.callsign),
     yourSeed: entrants.find((e) => e.id === playerId)?.seed ?? null,

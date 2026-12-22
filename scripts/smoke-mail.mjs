@@ -54,7 +54,7 @@ function client() {
 }
 
 function connect(code, token) {
-  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket?token=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket`, ["doe.v1", `seat.${token}`]);
   const inbox = [];
   const waiters = [];
   ws.addEventListener("message", (e) => {

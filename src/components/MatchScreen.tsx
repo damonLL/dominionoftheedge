@@ -100,6 +100,7 @@ function Lobby(props: { view: MatchView; connection: string; onQuit: () => void;
         <h1 className="lobby__code" aria-label={`Join code ${view.code.split("").join(" ")}`}>{view.code}</h1>
         <p className="lobby__text">
           Send this link to the other {open === 1 ? "commander" : `${open} commanders`}. The match starts as soon as every seat is taken.
+          {view.expiresAt && ` This lobby closes on ${new Date(view.expiresAt).toLocaleString()} if seats are still open.`}
         </p>
         {view.deadline && (
           <p className="lobby__text">

@@ -28,6 +28,8 @@ export const SNIPPET_FILES = [
   "migrations/0001_players_and_history.sql",
   "migrations/0002_email.sql",
   "migrations/0003_ai_usage.sql",
+  "migrations/0005_defence.sql",
+  "worker/defence.ts",
   "worker/index.ts",
   "worker/match.ts",
   "worker/match-logic.ts",

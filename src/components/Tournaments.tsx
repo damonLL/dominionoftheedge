@@ -4,7 +4,7 @@ import { useAccount } from "../account";
 import { api, replayUrl } from "../api";
 import { artUrl } from "../art";
 import { deadlineLength } from "./Deadline";
-import { UnderTheHood } from "./UnderTheHood";
+import { SignalLog } from "./SignalLog";
 
 export function Tournaments(props: {
   id?: string;
@@ -33,7 +33,7 @@ export function Tournaments(props: {
           const { tournament } = await api.tournament(id);
           if (stopped) return;
           setCup(tournament);
-          if (!tournament.champion) timer = window.setTimeout(load, tournament.games.length ? 10000 : 5000);
+          if (!tournament.champion && !tournament.cancelled) timer = window.setTimeout(load, tournament.games.length ? 10000 : 5000);
         } else {
           const { tournaments } = await api.tournaments();
           if (!stopped) setList(tournaments);
@@ -88,11 +88,12 @@ export function Tournaments(props: {
         {list && <>
           {!list.length && <p>No tournaments yet. An organiser can open registration below.</p>}
           {list.map((t) => <button key={t.id} className="cups__row" onClick={() => props.onSelect(t.id)}>
-            <strong>{t.name}</strong><span>{t.champion ? "Complete" : t.entered === t.size ? "In play" : `${t.entered} / ${t.size} entered`}</span>
+            <strong>{t.name}</strong><span>{t.cancelled ? "Cancelled" : t.champion ? "Complete" : t.entered === t.size ? "In play" : `${t.entered} / ${t.size} entered`}</span>
           </button>)}
           <p><a href="/api/organiser">Organiser sign-in</a></p>
         </>}
-        {cup && <>
+        {cup?.cancelled && <p role="status">The organiser cancelled this tournament before play started.</p>}
+        {cup && !cup.cancelled && <>
           <p>The clock starts when the field fills. Seeds follow entry order. On a draw, the lower seed number advances.</p>
           {cup.champion ? <h2 className="cups__champion">Champion: {cup.entrants[cup.champion - 1]}</h2> :
             <div className="cups__actions">
@@ -121,7 +122,7 @@ export function Tournaments(props: {
             })}</div>}
         </>}
       </div>
-      {log && <UnderTheHood initial={null} origin={() => signal.current?.getBoundingClientRect() ?? null} onClose={() => setLog(false)} />}
+      {log && <SignalLog initial={null} origin={() => signal.current?.getBoundingClientRect() ?? null} onClose={() => setLog(false)} />}
     </main>
   );
 }

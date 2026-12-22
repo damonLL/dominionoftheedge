@@ -312,6 +312,7 @@ export function GameScreen(props: {
         )}
         {showComms && (
           <CommsPanel
+            code={view.code}
             messages={view.comms}
             speaker={game.status === "active" ? speaker : null}
             aiPresent={aiPresent}

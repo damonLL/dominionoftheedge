@@ -22,9 +22,16 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
   {
     title: "If you play as a guest",
     items: [
-      "Nothing about you goes into the game's database.",
+      "Starting a match sets a random guest cookie for one day. The game uses a hash of it to count waiting lobbies and share model turns fairly. It doesn't need an email address or a browser fingerprint.",
       "Your browser keeps your display settings and the seat tokens that reconnect you to your matches, in local storage on your device.",
-      "Each match stores the commander names that were typed in and every order given, for as long as the match exists.",
+      "Each match stores commander names and orders. New lobbies expire after seven days. New unfinished games without a round deadline expire after 30 days of inactivity. The match clears its board and keeps the code reserved. AI journals are separate.",
+    ],
+  },
+  {
+    title: "Fair use and controls",
+    paragraphs: [
+      "The match stores a hashed creator key for its budget. D1 stores a waiting lobby reservation until it fills or expires. The next successful model reservation on a later UTC day clears older reservation keys. Aggregate usage totals remain for the private cost report.",
+      "The game counts events such as busy connections and expired lobbies without sending player details to Analytics Engine. Muting hides a faction's comms messages in this tab. The messages still reach the match and appear in the Signal log.",
     ],
   },
   {
@@ -70,7 +77,7 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
     items: [
       "The game runs on Cloudflare, which handles every request and so sees your IP address. Cloudflare uses it to deliver the site and protect it from abuse, including rate limits that count requests per address.",
       "Workers Logs keeps the details of each request to the game's API, including your IP address, for up to 7 days, so the operator can find and fix problems.",
-      "Signing up and adding an email address use Turnstile, Cloudflare's check that you're a person. The Turnstile script loads only when one of those forms is open.",
+      "Signing up, adding an email address and starting several matches quickly can require Turnstile. Its script loads when the game needs the check.",
     ],
   },
   {

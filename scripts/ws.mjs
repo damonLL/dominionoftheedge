@@ -23,8 +23,8 @@ if (!base || !code || !token || !(wait >= 0)) {
   process.exit(2);
 }
 
-const url = `${base.replace(/^http/, "ws")}/api/matches/${code}/socket?token=${encodeURIComponent(token)}`;
-const ws = new WebSocket(url);
+const url = `${base.replace(/^http/, "ws")}/api/matches/${code}/socket`;
+const ws = new WebSocket(url, ["doe.v1", `seat.${token}`]);
 let sent = 0;
 let heard = false;
 const seen = new Set();

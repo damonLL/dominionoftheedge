@@ -20,6 +20,7 @@ import { fallbackOrders, type Briefing } from "./commander-logic";
 import { cleanText } from "./text";
 import type { TournamentRules } from "../shared/tournament";
 import type { Entrant } from "./tournaments";
+import { expiresAt, type Budget } from "./defence";
 
 export interface SeatRecord {
   faction: FactionId;
@@ -33,6 +34,7 @@ export interface SeatRecord {
   standIn?: boolean;
   /** Chapter 4: deadlines missed in a row. */
   misses?: number;
+  lastPlanner?: "ai" | "rules";
 }
 
 export interface MatchRecord {
@@ -75,6 +77,8 @@ export interface MatchRecord {
    */
   aiDue?: number | null;
   tournament?: { id: string; stage: number; slot: number; notifyAt?: number };
+  budget?: Budget;
+  lobbyTicket?: string;
 }
 
 export interface MailToken {
@@ -105,7 +109,7 @@ const DEFAULT_COMMANDER: Record<FactionId, string> = {
 };
 
 const cleanName = (name: string | undefined, faction: FactionId) =>
-  name?.replace(/\s+/g, " ").trim().slice(0, 24) || DEFAULT_COMMANDER[faction];
+  cleanText(name ?? "", 24) || DEFAULT_COMMANDER[faction];
 
 export function newMatch(
   map: StarMap,
@@ -230,7 +234,7 @@ export function resolveAtDeadline(map: StarMap, m: MatchRecord, now: number): { 
 
 /** Chapter 4: when the object next needs waking: the round's deadline or the AI timeout, whichever is first. */
 export function wakeAt(m: MatchRecord): number | null {
-  const times = [m.deadline?.at, m.aiDue, m.tournament?.notifyAt].filter((t): t is number => typeof t === "number");
+  const times = [m.deadline?.at, m.aiDue, m.tournament?.notifyAt, expiresAt(m)].filter((t): t is number => typeof t === "number");
   return times.length ? Math.min(...times) : null;
 }
 
@@ -316,7 +320,7 @@ export function sealForSilentCommanders(map: StarMap, m: MatchRecord, now: numbe
   const sealed = aiFactions(m).filter((f) => !m.orders[f]);
   if (sealed.length === 0) return { match: cleared, resolved: false, sealed };
   const submissions: Submissions = Object.fromEntries(sealed.map((f) => [f, fallbackOrders(map, m.state, f)]));
-  const { match, resolved } = lockOrders(map, cleared, sealed, submissions, now, "ai");
+  const { match, resolved } = lockOrders(map, cleared, sealed, submissions, now, "ai", "rules");
   return { match, resolved, sealed };
 }
 // #endregion
@@ -373,6 +377,7 @@ export function lockOrders(
   now: number,
   // Chapter 4: who sent them. A person sealing orders takes their seat back from an AI stand-in.
   by: "player" | "ai" = "player",
+  planner?: "ai" | "rules",
 ): { match: MatchRecord; resolved: boolean } {
   const status = statusOf(m);
   if (status === "lobby") throw new MatchError("Wait until every seat is taken");
@@ -390,7 +395,10 @@ export function lockOrders(
     orders[faction] = (list ?? []).filter((o) => m.state.fleets.some((f) => f.id === o.fleet && f.faction === faction));
   }
 
-  const next: MatchRecord = settleAi({ ...(by === "player" ? reclaim(m, factions) : m), orders, updatedAt: now });
+  const assigned = by === "player" ? reclaim(m, factions) : {
+    ...m, seats: m.seats.map((s) => factions.includes(s.faction) ? { ...s, lastPlanner: planner } : s),
+  };
+  const next: MatchRecord = settleAi({ ...assigned, orders, updatedAt: now });
   if (waitingOn(next).length > 0) return { match: next, resolved: false };
   // Chapter 3: a new round starts a new deadline.
   return { match: startRoundClock(resolve(map, next, orders, now), now), resolved: true };
@@ -445,6 +453,7 @@ export function viewFor(m: MatchRecord, you: readonly FactionId[], connected: Re
     ranked: ranked && Boolean(s.playerId),
     ai: Boolean(s.ai),
     standIn: Boolean(s.standIn),
+    lastPlanner: s.lastPlanner,
   }));
   const yourOrders: Submissions = {};
   for (const f of you) if (m.orders[f]) yourOrders[f] = m.orders[f];
@@ -462,6 +471,7 @@ export function viewFor(m: MatchRecord, you: readonly FactionId[], connected: Re
     ranked,
     comms: m.comms ?? [],
     tournamentId: m.tournament?.id,
+    expiresAt: expiresAt(m),
   };
 }
 // #endregion

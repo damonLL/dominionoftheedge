@@ -7,16 +7,20 @@
 export const SQL = {
   createTournament: `INSERT INTO tournaments (id, name, size, rounds, minutes, origin, created_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-  tournaments: `SELECT id, name, size, champion,
+  tournaments: `SELECT id, name, size, champion, cancelled,
     (SELECT COUNT(*) FROM tournament_entries WHERE tournament = t.id) AS entered
     FROM tournaments t ORDER BY created_at DESC LIMIT 20`,
-  tournament: `SELECT id, name, size, rounds AS maxRounds, minutes AS deadlineMinutes, champion, origin
+  tournament: `SELECT id, name, size, rounds AS maxRounds, minutes AS deadlineMinutes, champion, origin, cancelled
     FROM tournaments WHERE id = ?1`,
   // Count and claim in one statement. Two requests can't both get the last seat.
   enterTournament: `INSERT INTO tournament_entries (tournament, seed, player)
     SELECT t.id, COUNT(e.seed) + 1, ?2 FROM tournaments t LEFT JOIN tournament_entries e ON t.id = e.tournament
-    WHERE t.id = ?1 GROUP BY t.id HAVING COUNT(e.seed) < t.size
+    WHERE t.id = ?1 AND t.cancelled = 0 GROUP BY t.id HAVING COUNT(e.seed) < t.size
     ON CONFLICT(tournament, player) DO NOTHING`,
+  cancelRegistration: `UPDATE tournaments SET cancelled = 1 WHERE id = ?1 AND cancelled = 0
+    AND (SELECT COUNT(*) FROM tournament_entries WHERE tournament = ?1) < size`,
+  registrations: `SELECT id, name, size, (SELECT COUNT(*) FROM tournament_entries WHERE tournament = t.id) AS entered
+    FROM tournaments t WHERE cancelled = 0 AND champion IS NULL AND entered < size ORDER BY created_at DESC LIMIT 30`,
   entrants: `SELECT e.seed, e.player AS id, COALESCE(p.callsign, 'Former player') AS callsign
     FROM tournament_entries e LEFT JOIN players p ON p.id = e.player WHERE tournament = ?1 ORDER BY seed`,
   games: `SELECT stage, slot, code, solar, cobalt, winner, draw FROM tournament_games WHERE tournament = ?1 ORDER BY stage, slot`,
@@ -33,7 +37,7 @@ export const SQL = {
   playerBySession: `
     SELECT p.id, p.callsign
     FROM sessions s JOIN players p ON p.id = s.player_id
-    WHERE s.token_hash = ?1`,
+    WHERE s.token_hash = ?1 AND s.created_at > ?2`,
   // #endregion
 
   // #region snippet:sql-record
@@ -105,16 +109,23 @@ export const SQL = {
   deletePlayer: "DELETE FROM players WHERE id = ?1",
   // #endregion
 
-  // --- Chapter 4: the AI commanders' daily allowance ------------------------------
+  // Chapter 6: reservations expire even if a match fails to release one.
+  reserveLobby: `INSERT INTO open_lobbies(ticket, owner, expires)
+    SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM open_lobbies WHERE owner = ?2 AND expires > ?4) < ?5
+    RETURNING ticket`,
+  clearLobbies: "DELETE FROM open_lobbies WHERE expires <= ?1",
+  releaseLobby: "DELETE FROM open_lobbies WHERE ticket = ?1",
+  aiCosts: "SELECT day, turns, neurons FROM ai_usage WHERE day >= ?1 ORDER BY day DESC LIMIT 30",
+  costDays: "SELECT day, collected_at, metrics FROM cost_days WHERE day >= ?1 ORDER BY day DESC LIMIT 30",
 
   // #region snippet:sql-ai-turn
-  // Takes one AI turn from today's allowance (?2). The update only happens while the day is
-  // under it, so with RETURNING, no row back means "used up". One statement, so two
-  // commanders asking at once can't both take the last turn.
+  // Read all three budgets in the same statement. The trigger charges only accepted turns.
   takeAiTurn: `
-    INSERT INTO ai_usage (day, turns) VALUES (?1, 1)
-    ON CONFLICT (day) DO UPDATE SET turns = turns + 1
-    WHERE ai_usage.turns < ?2
+    INSERT INTO ai_reservations(day, turns, owner, game)
+    SELECT ?1, used + 1, ?3, ?5 FROM (SELECT COALESCE((SELECT turns FROM ai_usage WHERE day = ?1), 0) AS used)
+    WHERE used < ?2
+      AND (SELECT COUNT(*) FROM ai_reservations WHERE day = ?1 AND owner = ?3) < ?4
+      AND (SELECT COUNT(*) FROM ai_reservations WHERE day = ?1 AND game = ?5) < ?6
     RETURNING turns`,
   // #endregion
   addAiUsage: "UPDATE ai_usage SET input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3, neurons = neurons + ?4 WHERE day = ?1",

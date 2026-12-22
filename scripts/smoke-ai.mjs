@@ -34,7 +34,7 @@ async function api(method, path, body) {
 
 /** Opens a socket and collects messages; next(match) waits for the next message that matches. */
 function connect(code, token) {
-  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket?token=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket`, ["doe.v1", `seat.${token}`]);
   const inbox = [];
   const waiters = [];
   ws.addEventListener("message", (e) => {

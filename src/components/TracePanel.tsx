@@ -3,7 +3,7 @@ import { CHAPTERS, STATUS_LABEL, serviceNames } from "../chapters";
 import { useTraces, type TraceEntry } from "../trace";
 import { artUrl } from "../art";
 import { lessonFor, resolveHops, SERVICE_CLASS, StatusPill, timing } from "./trace-parts";
-import { UnderTheHood } from "./UnderTheHood";
+import { SignalLog } from "./SignalLog";
 
 /**
  * The compact Signal log beside the map: one short card per request or message.
@@ -70,7 +70,7 @@ export function TracePanel({ onChapter }: { onChapter: (chapter: number) => void
       </section>
 
       {expanded && (
-        <UnderTheHood initial={expanded.id} origin={origin} onClose={() => setExpanded(null)} />
+        <SignalLog initial={expanded.id} origin={origin} onClose={() => setExpanded(null)} />
       )}
     </div>
   );

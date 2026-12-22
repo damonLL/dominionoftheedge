@@ -139,7 +139,7 @@ The match doesn't rely on the Agent at all for the round to finish. When a round
 
 ## A daily allowance in D1
 
-Every match with AI commanders calls the model once per AI seat per round, so a busy day could use far more than the free amount. Before each call, the Agent takes one turn from today's allowance with a single statement:
+Each AI seat can call the model once per round. The Chapter 4 release used this statement before each call. [Chapter 6](06-defending-the-edge.md) adds creator and match budgets to the same daily allowance.
 
 ```sql
 INSERT INTO ai_usage (day, turns) VALUES (?1, 1)

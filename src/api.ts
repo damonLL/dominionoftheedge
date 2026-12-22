@@ -19,6 +19,8 @@ import type { CreateMatchRequest, CreateMatchResponse, JoinRequest, JoinResponse
 import { recordTrace } from "./trace";
 import type { TournamentList, TournamentResponse } from "../shared/tournament";
 
+export class MatchCheckRequired extends Error {}
+
 async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const started = performance.now();
   let status: number | null = null;
@@ -32,6 +34,9 @@ async function call<T extends { trace: ServerTrace }>(method: "GET" | "POST" | "
     });
     status = res.status;
     const json = (await res.json()) as T | ApiError;
+    if (path === "/api/matches" && res.status === 403 && "check" in json && json.check === "match") {
+      throw new MatchCheckRequired("Complete the check to start another match.");
+    }
     if (!res.ok || "error" in json) {
       throw new Error("error" in json ? json.error : `HTTP ${res.status}`);
     }

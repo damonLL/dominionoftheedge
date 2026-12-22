@@ -27,7 +27,7 @@ async function api(method, path, body) {
 
 /** Opens a socket and collects messages; next(type) waits for the next message of that type. */
 function connect(code, token) {
-  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket?token=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`${WS_BASE}/api/matches/${code}/socket`, ["doe.v1", `seat.${token}`]);
   const inbox = [];
   const waiters = [];
   ws.addEventListener("message", (e) => {
@@ -64,7 +64,7 @@ console.log(`Smoke test against ${BASE}\n`);
 // The Worker turns bad requests away before they reach a Durable Object.
 check((await api("GET", "/api/matches/nope")).status === 400, "bad match code is rejected by the Worker");
 check((await api("GET", "/api/matches/ZZZZZZ")).status === 404, "unknown match returns 404");
-check((await api("GET", "/api/matches/ZZZZZZ/socket?token=x")).status === 426, "socket route needs a WebSocket upgrade");
+check((await api("GET", "/api/matches/ZZZZZZ/socket")).status === 426, "socket route needs a WebSocket upgrade");
 check((await api("POST", "/api/resolve", { state: {}, submissions: {} })).status === 404, "the Chapter 0 /api/resolve route is gone");
 
 // Create an online match as Solar and join as Ultraviolet.

@@ -54,10 +54,12 @@ import { parseOrders } from "./orders-text";
 import { receipt, turnReport, utc, type EmailContent } from "./reports";
 import { SQL } from "./sql";
 import { writeOrders } from "./analytics";
+import { countGuard, expiresAt, messageWindow, socketToken, type Budget, type MessageWindow } from "./defence";
 
 /** Kept on each WebSocket so it survives hibernation (max 16 KB). */
 interface Attachment {
   you: FactionId[];
+  window?: MessageWindow;
 }
 
 export type RpcResult<T> = ({ ok: true; steps: TraceStep[] } & T) | { ok: false; status: 400 | 404 | 409; error: string };
@@ -82,6 +84,7 @@ async function freshTokens(): Promise<FreshTokens> {
 export class Match extends DurableObject<Env> {
   /** In-memory copy of what's in storage. Always written to storage first. */
   #match: MatchRecord | null = null;
+  #retired = false;
 
   // #region snippet:do-load
   constructor(ctx: DurableObjectState, env: Env) {
@@ -89,7 +92,9 @@ export class Match extends DurableObject<Env> {
     // Runs again every time the object wakes from hibernation, so keep it small:
     // one read, and nothing else can run until it finishes.
     ctx.blockConcurrencyWhile(async () => {
-      this.#match = (await ctx.storage.get<MatchRecord>(STORAGE_KEY)) ?? null;
+      const saved = await ctx.storage.get<MatchRecord | "retired">(STORAGE_KEY);
+      this.#retired = saved === "retired";
+      this.#match = saved && saved !== "retired" ? saved : null;
     });
   }
   // #endregion
@@ -108,14 +113,18 @@ export class Match extends DurableObject<Env> {
     map: StarMap,
     player: Player | null,
     origin: string,
+    budget: Budget,
+    ticket: string | null,
   ): Promise<RpcResult<{ token: string; view: MatchView }>> {
     const token = randomToken();
     const hash = await sha256(token);
     const fresh = await freshTokens();
-    if (this.#match) return { ok: false, status: 409, error: "That match code is taken" };
+    if (this.#match || this.#retired) return { ok: false, status: 409, error: "That match code is taken" };
     const trace = new Tracer(null);
     try {
       const match = newMatch(map, req, code, hash, Date.now(), player, origin);
+      match.budget = budget;
+      if (ticket) match.lobbyTicket = ticket;
       const ai = match.seats.filter((s) => s.ai).length;
       trace.step("Durable Object", `Created match ${code}`, `${match.mode} match, ${match.seats.length} seats${ai ? `, ${ai} for AI commanders` : ""}`);
       // Chapter 4: a local match, or an online one where AI commanders fill every other seat, starts now.
@@ -131,6 +140,7 @@ export class Match extends DurableObject<Env> {
 
   async startDuel(input: Duel): Promise<boolean> {
     const fresh = await freshTokens();
+    if (this.#retired) return false;
     if (this.#match) {
       const t = this.#match.tournament;
       return t?.id === input.id && t.stage === input.stage && t.slot === input.slot;
@@ -162,8 +172,11 @@ export class Match extends DurableObject<Env> {
       const match = claimSeat(m, faction, commander, hash, Date.now(), player);
       trace.step("Durable Object", `Seated ${FACTIONS[faction].short}`, "stored a hash of the new seat token");
       // Chapter 3: taking the last seat starts round 1, with its deadline and turn reports.
-      if (statusOf(match) === "playing") await this.#newRound(match, trace, fresh, null);
-      else {
+      if (statusOf(match) === "playing") {
+        delete match.lobbyTicket;
+        await this.#newRound(match, trace, fresh, null);
+        if (m.lobbyTicket) this.ctx.waitUntil(this.#releaseLobby(m.lobbyTicket));
+      } else {
         await this.#save(match, trace);
         this.#broadcast({ reason: "joined" }, new Tracer(null).finish());
       }
@@ -233,7 +246,7 @@ export class Match extends DurableObject<Env> {
    * lockOrders() as everyone's, after two checks: the seat still belongs to an AI
    * commander (its person may have come back), and the round hasn't moved on.
    */
-  async aiOrders(input: { faction: FactionId; round: number; orders: Order[]; message: string; steps: TraceStep[] }): Promise<{ ok: boolean; reason?: string }> {
+  async aiOrders(input: { faction: FactionId; round: number; orders: Order[]; message: string; steps: TraceStep[]; planner?: "ai" | "rules" }): Promise<{ ok: boolean; reason?: string }> {
     const fresh = await freshTokens();
     const m = this.#match;
     if (!m) return { ok: false, reason: "no such match" };
@@ -255,7 +268,7 @@ export class Match extends DurableObject<Env> {
         trace.step("Durable Object", "Left out the AI commander's message", err instanceof Error ? err.message : String(err));
       }
     }
-    const { match, resolved } = lockOrders(map, spoken, [faction], { [faction]: input.orders }, Date.now(), "ai");
+    const { match, resolved } = lockOrders(map, spoken, [faction], { [faction]: input.orders }, Date.now(), "ai", input.planner);
     trace.step("Durable Object", `Sealed orders from the ${FACTIONS[faction].short} AI commander`, resolved ? "they were the last ones in" : `waiting on ${waitingOn(match).length} more`);
     if (resolved) await this.#newRound(match, trace, fresh, "ai");
     else {
@@ -269,6 +282,27 @@ export class Match extends DurableObject<Env> {
 
   // --- Alarms (Chapter 3) -------------------------------------------------------
 
+  async #releaseLobby(ticket: string) {
+    try {
+      await this.env.DB.prepare(SQL.releaseLobby).bind(ticket).run();
+    } catch {
+      log({ event: "lobby_release_deferred" }); // The next reservation clears expired tickets.
+    }
+  }
+
+  // Retain the code only. Old links and Agent journals must never point to another game.
+  async #retire(m: MatchRecord) {
+    const keys = [INITIAL_KEY, ...Array.from({ length: m.state.round }, (_, i) => roundKey(i + 1))];
+    await Promise.all([this.ctx.storage.put(STORAGE_KEY, "retired"), this.ctx.storage.delete(keys), this.ctx.storage.deleteAlarm()]);
+    this.#match = null;
+    this.#retired = true;
+    for (const ws of this.ctx.getWebSockets()) if (ws.readyState === WebSocket.OPEN) ws.close(4001, "This inactive match expired.");
+    if (m.lobbyTicket) await this.#releaseLobby(m.lobbyTicket);
+    const event = statusOf(m) === "lobby" ? "lobby_expired" : "game_expired";
+    countGuard(this.env, event);
+    log({ event });
+  }
+
   // #region snippet:do-alarm
   /**
    * Runs when the alarm set by #save goes off, even if nobody has been connected
@@ -280,6 +314,8 @@ export class Match extends DurableObject<Env> {
     const m = this.#match;
     if (!m) return;
     if (m.tournament?.notifyAt) return this.#notify(new Tracer(null));
+    const expiry = expiresAt(m);
+    if (expiry !== null && Date.now() >= expiry) return this.#retire(m);
     const map = this.#map(m.state.mapId);
     const now = Date.now();
 
@@ -303,7 +339,7 @@ export class Match extends DurableObject<Env> {
     if (!due) {
       // An alarm for an older time: make sure the current one is set, then sleep again.
       const at = wakeAt(m);
-      if (at && statusOf(m) === "playing") await this.ctx.storage.setAlarm(at);
+      if (at) await this.ctx.storage.setAlarm(at);
       return;
     }
     const trace = new Tracer(null);
@@ -321,12 +357,18 @@ export class Match extends DurableObject<Env> {
   // #region snippet:do-accept
   /** The Worker forwards the WebSocket upgrade here after checking the request. */
   override async fetch(request: Request): Promise<Response> {
-    const hash = await sha256(new URL(request.url).searchParams.get("token") ?? "");
+    const token = socketToken(request);
+    if (!token) return Response.json({ error: "Seat required" }, { status: 401 });
+    const hash = await sha256(token);
     const m = this.#match;
     if (!m) return Response.json({ error: "No match with that code" }, { status: 404 });
 
     const you = factionsFor(m, hash);
     if (you.length === 0) return Response.json({ error: "That seat token isn't valid for this match" }, { status: 403 });
+    if (this.ctx.getWebSockets(you[0]!).filter((ws) => ws.readyState === WebSocket.OPEN).length >= 5) {
+      countGuard(this.env, "socket_full");
+      return Response.json({ error: "Close another copy of this match before reconnecting." }, { status: 429 });
+    }
 
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
@@ -336,6 +378,7 @@ export class Match extends DurableObject<Env> {
     server.serializeAttachment({ you } satisfies Attachment);
 
     const trace = new Tracer(request);
+    trace.step("Rate limit", "Checked the connection", "Browser origin, seat and open connections checked before accepting");
     trace.step("Durable Object", `Accepted a WebSocket for ${you.map((f) => FACTIONS[f].short).join(", ")}`, `match ${m.code}, hibernation API`);
     this.#send(server, {
       type: "view",
@@ -348,13 +391,24 @@ export class Match extends DurableObject<Env> {
     // If recording or archiving a finished match failed earlier, try again now that the object is awake.
     if (this.#needsRecording()) this.ctx.waitUntil(this.#record(new Tracer(null)));
     if (this.#needsArchiving()) this.ctx.waitUntil(this.#archive(new Tracer(null)));
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "doe.v1" } });
   }
   // #endregion
 
   // #region snippet:do-message
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const trace = new Tracer(null);
+    const attachment = ws.deserializeAttachment() as Attachment;
+    const window = messageWindow(attachment.window, Date.now());
+    if (!window) {
+      countGuard(this.env, "socket_busy");
+      ws.close(4013, "Too many messages. Reconnecting shortly.");
+      return;
+    }
+    ws.serializeAttachment({ ...attachment, window });
+    if ((typeof raw === "string" ? raw.length : raw.byteLength) > 65536) {
+      return this.#send(ws, { type: "error", message: "Message too large", trace: trace.finish() });
+    }
     let message;
     try {
       const parsed = clientMessageSchema.safeParse(JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)));
@@ -368,7 +422,7 @@ export class Match extends DurableObject<Env> {
     const fresh = message.type === "lock" ? await freshTokens() : null;
     const m = this.#match;
     if (!m) return;
-    const { you } = ws.deserializeAttachment() as Attachment;
+    const { you } = attachment;
     const who = you.map((f) => FACTIONS[f].short).join(", ");
     trace.step("Durable Object", `Received "${message.type}" from ${who}`, `woke match ${m.code}`);
 
@@ -507,7 +561,7 @@ export class Match extends DurableObject<Env> {
     const results = await Promise.allSettled(
       factions.map(async (f) => {
         const commander = await getAgentByName(this.env.COMMANDER, commanderName(m.code, f));
-        return commander.brief(briefingFor(m, f, map));
+        return commander.brief(briefingFor(m, f, map), m.budget);
       }),
     );
     const failed = factions.filter((_, i) => results[i]!.status === "rejected");
@@ -607,7 +661,8 @@ export class Match extends DurableObject<Env> {
     this.#match = match;
     const steps: TraceStep[] = [{ service: "Storage", label: "Saved the match", ms: performance.now() - started, detail: "Durable Object storage (SQLite)" }];
     if (at !== before && at) {
-      const why = at === match.aiDue ? "in case an AI commander doesn't answer by then" : "the object wakes itself then, even if nobody is connected";
+      const why = at === expiresAt(match) ? "retire the match if it stays inactive" :
+        at === match.aiDue ? "in case an AI commander doesn't answer by then" : "the object wakes itself then, even if nobody is connected";
       steps.push({ service: "Alarm", label: `Set for ${utc(at)}`, detail: why });
     }
     if (at !== before && !at && before) {

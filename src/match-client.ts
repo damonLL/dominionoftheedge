@@ -79,8 +79,8 @@ export class MatchClient {
   // #region snippet:client-connect
   #connect(): void {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${scheme}//${location.host}/api/matches/${this.code}/socket?token=${encodeURIComponent(this.#token)}`;
-    const ws = new WebSocket(url);
+    const url = `${scheme}//${location.host}/api/matches/${this.code}/socket`;
+    const ws = new WebSocket(url, ["doe.v1", `seat.${this.#token}`]);
     this.#ws = ws;
     this.#openedAt = performance.now();
 
@@ -91,11 +91,12 @@ export class MatchClient {
     ws.addEventListener("message", (event) => this.#receive(JSON.parse(String(event.data)) as ServerMessage));
     ws.addEventListener("close", (event) => {
       if (this.#closed) return;
+      if (event.code === 4001) return this.#set({ connection: "closed", error: "This inactive match expired.", view: null });
       // If we never got in after a few tries, the seat token is probably wrong. Otherwise keep retrying.
-      if (!this.#snapshot.view && this.#retries >= 2) {
-        return this.#set({ connection: "closed", error: "Couldn't join this match. The seat token may be wrong." });
+      if (this.#retries >= 5 || (!this.#snapshot.view && this.#retries >= 2)) {
+        return this.#set({ connection: "closed", error: "Couldn't connect. Close any extra match tabs and reload, or check whether the match expired." });
       }
-      const delay = Math.min(10_000, 500 * 2 ** this.#retries++);
+      const delay = event.code === 4013 ? 11_000 : Math.min(10_000, 500 * 2 ** this.#retries++);
       this.#set({ connection: "reconnecting", error: event.reason || null });
       this.#retryTimer = window.setTimeout(() => this.#connect(), delay);
     });
@@ -130,7 +131,7 @@ export class MatchClient {
     if (msg.type === "view" && msg.reason === "welcome") {
       label = "connect";
       started = this.#openedAt;
-      sent = { request: `GET /api/matches/${this.code}/socket?token=…`, headers: { Upgrade: "websocket" } };
+      sent = { request: `GET /api/matches/${this.code}/socket`, headers: { Upgrade: "websocket" } };
     } else if (replyToUs) {
       if (msg.type !== "resolved") label = this.#pending!.label;
       started = this.#pending!.at;

@@ -68,7 +68,7 @@ export function TitleScreen(props: {
                 aria-label={`Chapter ${c.n}, ${c.title}: ${serviceNames(c)}. ${STATUS_LABEL[c.status].text}.`}
               >
                 <span className="chip__n">{String(c.n).padStart(2, "0")}</span>
-                <span>{serviceNames(c)}</span>
+                <span>{c.n === 6 ? c.title : serviceNames(c)}</span>
                 {c.status === "current" && <span className="chip__tag">Playable</span>}
               </button>
             </li>

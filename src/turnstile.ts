@@ -51,7 +51,7 @@ export function loadTurnstile(): Promise<Turnstile> {
 }
 
 /** The widget for one form: where to draw it, the token once it has one, and a way to get a fresh one. */
-export function useTurnstile(siteKey: string, action: "signup" | "email") {
+export function useTurnstile(siteKey: string, action: "signup" | "email" | "match") {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<{ ts: Turnstile; id: string } | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -61,6 +61,7 @@ export function useTurnstile(siteKey: string, action: "signup" | "email") {
   // Draw the widget when the form opens and remove it when it closes. The action comes
   // back from siteverify, so the Worker can tell this form's tokens from any other's.
   useEffect(() => {
+    if (!siteKey) return;
     let cancelled = false;
     loadTurnstile().then(
       (ts) => {

@@ -127,4 +127,4 @@ The exercise leaves its players and games in local storage. Leave a minute betwe
 
 ## Next
 
-This is the last chapter. Try changing the tiebreak in `worker/bracket.ts`. Run the bracket tests, then replay the exercise to see which parts of the game depend on that rule.
+[Chapter 6: Defending the Edge](06-defending-the-edge.md) adds fair-use budgets, controls for inactive matches and a private daily cost report. Organisers can also cancel registration before a bracket fills.

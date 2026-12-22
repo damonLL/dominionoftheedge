@@ -10,6 +10,7 @@ import { FactionMark } from "./FactionMark";
 const MAX_LENGTH = 200;
 
 export function CommsPanel(props: {
+  code: string;
   messages: CommsMessage[];
   /** The faction you'd post as, or null to only read. */
   speaker: FactionId | null;
@@ -20,13 +21,24 @@ export function CommsPanel(props: {
   const { messages, speaker } = props;
   const palette = usePalette();
   const [text, setText] = useState("");
+  const storageKey = `doe:muted:${props.code}`;
+  const [muted, setMuted] = useState<FactionId[]>(() => {
+    try { return (sessionStorage.getItem(storageKey) ?? "").split(",").filter((f): f is FactionId => Object.hasOwn(FACTIONS, f)); }
+    catch { return []; }
+  });
+  function toggle(f: FactionId) {
+    const next = muted.includes(f) ? muted.filter((v) => v !== f) : [...muted, f];
+    setMuted(next);
+    try { sessionStorage.setItem(storageKey, next.join(",")); } catch { /* Keep the tab's in-memory setting. */ }
+  }
+  const visible = messages.filter((m) => !muted.includes(m.faction));
   const list = useRef<HTMLOListElement>(null);
 
   // Keep the newest message in view.
   useEffect(() => {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+  }, [visible.at(-1)?.at, muted]);
 
   const send = (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,14 +54,18 @@ export function CommsPanel(props: {
         <span className="eyebrow">Comms</span>
         <span className="comms__hint">{props.aiPresent ? "Every commander sees these, AI commanders too" : "Every commander sees these"}</span>
       </div>
+      {muted.length > 0 && <div className="comms__muted">{muted.map((f) => (
+        <button key={f} onClick={() => toggle(f)}>Unmute {FACTIONS[f].short}</button>
+      ))}</div>}
       <ol className="comms__list" ref={list} aria-live="polite">
         {messages.length === 0 && <li className="comms__empty">No messages yet. Propose a truce, or a betrayal.</li>}
-        {messages.map((m, i) => (
+        {visible.map((m, i) => (
           <li key={`${m.at}-${i}`} className="comms__msg" style={{ "--c": palette.faction[m.faction] } as React.CSSProperties}>
             <span className="comms__who">
               <FactionMark faction={m.faction} size={9} /> {FACTIONS[m.faction].short}
               {m.ai && <span className="ai-badge comms__ai">AI</span>}
               <span className="comms__round">R{m.round}</span>
+              {m.faction !== speaker && <button className="comms__mute" aria-label={`Mute ${FACTIONS[m.faction].short} in this tab`} onClick={() => toggle(m.faction)}>Mute</button>}
             </span>
             <span className="comms__text">{m.text}</span>
           </li>

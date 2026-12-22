@@ -23,6 +23,7 @@
     "check:public:history": "node scripts/check-public.mjs --history",
     "cf-typegen": "wrangler types --strict-vars=false",
     "art": "node scripts/build-art.mjs",
+    "costs": "node --experimental-strip-types scripts/costs.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "maps:check": "vitest run tools/test/maps.test.ts",

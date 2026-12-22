@@ -6,7 +6,8 @@ const issuer = "https://example.cloudflareaccess.com";
 const origin = "https://game.example";
 const keys = await generateKeyPair("RS256");
 const publicKey = await exportJWK(keys.publicKey);
-const env = { ACCESS_ISSUER: issuer, ACCESS_AUD: "organisers" };
+const empty = { all: async () => ({ results: [] }) };
+const env = { ACCESS_ISSUER: issuer, ACCESS_AUD: "organisers", DB: { prepare: () => ({ ...empty, bind: () => empty }) } };
 afterEach(() => vi.unstubAllGlobals());
 
 async function sign(aud = "organisers", iss = issuer, exp = "5m") {
@@ -24,6 +25,11 @@ it("requires a signed, current token for this application on the form and the ac
   const page = await get(valid);
   expect(page.status).toBe(200);
   expect(await page.text()).toContain("Open registration");
+  const costs = `${origin}/?view=costs`;
+  expect((await organiser.request(costs, {}, env)).status).toBe(403);
+  const report = await organiser.request(costs, { headers: { "Cf-Access-Jwt-Assertion": valid } }, env);
+  expect(report.headers.get("Cache-Control")).toContain("no-store");
+  expect(await report.text()).toContain("Daily costs");
   const run = vi.fn(async () => ({}));
   const bind = vi.fn(() => ({ run }));
   const submit = (site: string, token: string, size = "6") => organiser.request(origin, {

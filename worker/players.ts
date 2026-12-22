@@ -49,9 +49,9 @@ interface SiteverifyResult {
  * Asks Turnstile whether the token from the browser is real. The widget in the
  * browser proves nothing on its own: only this server-side check does. Tokens
  * last five minutes and can be redeemed once. `action` names the form the widget
- * was drawn in: "signup", or "email" for adding an email address (Chapter 3).
+ * was drawn in: sign-up, email confirmation or a busy match creation form.
  */
-export async function verifyTurnstile(env: Env, token: string, ip: string | null, hostname: string, action: "signup" | "email"): Promise<void> {
+export async function verifyTurnstile(env: Env, token: string, ip: string | null, hostname: string, action: "signup" | "email" | "match"): Promise<void> {
   let result: SiteverifyResult;
   try {
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -108,7 +108,7 @@ export async function playerForSession(env: Env, token: string | undefined, trac
   const player = await trace.timeAsync(
     "D1",
     "Looked up the session",
-    () => env.DB.prepare(SQL.playerBySession).bind(hash).first<Player>(),
+    () => env.DB.prepare(SQL.playerBySession).bind(hash, Date.now() - SESSION_MAX_AGE * 1000).first<Player>(),
     (p) => (p ? `signed in as ${p.callsign}` : "no such session"),
   );
   return player ?? null;

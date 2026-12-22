@@ -15,6 +15,7 @@ import { FACTIONS, type Order } from "../engine";
 import type { TraceStep } from "../shared/api";
 import { buildPrompt, fallbackOrders, optionsFor, parseReply, replySchema, type Briefing, type JournalEntry } from "./commander-logic";
 import { SQL } from "./sql";
+import { countGuard, reserveTurn, type Budget } from "./defence";
 
 /** What a commander decided for one round, and how. */
 interface Plan {
@@ -41,18 +42,18 @@ type RunModel = (model: string, input: object, options?: AiOptions) => Promise<u
 export class Commander extends Agent<Env> {
   // #region snippet:agent-brief
   /** Called by the match at the start of each round. Returns at once: the planning runs on a schedule. */
-  async brief(b: Briefing): Promise<TraceStep[]> {
+  async brief(b: Briefing, budget?: Budget): Promise<TraceStep[]> {
     this.#ensureJournal();
     // Delay 0 means "as soon as possible", in a new invocation of this Agent with its own
     // time limit. If plan() throws, the scheduler runs it again, up to three times.
-    await this.schedule(0, "plan", b, { retry: { maxAttempts: 3, baseDelayMs: 1_000 } });
+    await this.schedule(0, "plan", { ...b, budget }, { retry: { maxAttempts: 3, baseDelayMs: 1_000 } });
     return [{ service: "Agents SDK", label: `Briefed the ${FACTIONS[b.faction].short} AI commander`, detail: "it plans in its own Agent, on a schedule" }];
   }
   // #endregion
 
   // #region snippet:agent-plan
   /** Runs from the schedule. Safe to run twice: a round already in the journal is sent again as it was. */
-  async plan(b: Briefing): Promise<void> {
+  async plan({ budget, ...b }: Briefing & { budget?: Budget }): Promise<void> {
     this.#ensureJournal();
     const who = FACTIONS[b.faction].short;
     const steps: TraceStep[] = [{ service: "Agents SDK", label: `The ${who} AI commander planned round ${b.round}`, detail: "this.schedule() ran plan() in the commander's Agent" }];
@@ -60,20 +61,20 @@ export class Commander extends Agent<Env> {
     if (plan) {
       steps.push({ service: "Agents SDK", label: "Found this round in the journal", detail: "a retry sends the same orders and doesn't ask the model again" });
     } else {
-      plan = await this.#think(b, steps);
+      plan = await this.#think(b, steps, budget);
       this.sql`INSERT OR REPLACE INTO journal (round, orders, notes, message, source, reason, at)
         VALUES (${b.round}, ${JSON.stringify(plan.orders)}, ${plan.notes}, ${plan.message}, ${plan.source}, ${plan.reason}, ${Date.now()})`;
       steps.push({ service: "Agents SDK", label: `Wrote round ${b.round} in the journal`, detail: "this.sql, the Agent's own SQLite database" });
     }
     // Hand the orders to the match. If this throws, the scheduler retries plan(), which finds the journal entry.
-    const res = await this.env.MATCH.getByName(b.code).aiOrders({ faction: b.faction, round: b.round, orders: plan.orders, message: plan.message, steps });
+    const res = await this.env.MATCH.getByName(b.code).aiOrders({ faction: b.faction, round: b.round, orders: plan.orders, message: plan.message, steps, planner: plan.source });
     if (!res.ok) log({ event: "ai_orders_refused", code: b.code, faction: b.faction, round: b.round, reason: res.reason });
   }
   // #endregion
 
   // #region snippet:agent-think
   /** Asks the model for orders, or uses the rules commander when it can't or shouldn't. Never throws. */
-  async #think(b: Briefing, steps: TraceStep[]): Promise<Plan> {
+  async #think(b: Briefing, steps: TraceStep[], budget?: Budget): Promise<Plan> {
     const fallback = fallbackOrders(b.map, b.state, b.faction);
     const rules = (reason: string): Plan => {
       steps.push({ service: "Engine", label: "The rules commander chose the orders", detail: reason });
@@ -84,13 +85,18 @@ export class Commander extends Agent<Env> {
 
     // Take a turn from today's allowance in D1 first, so the game can't spend more than it.
     const day = new Date().toISOString().slice(0, 10);
-    const limit = Number(this.env.AI_DAILY_TURNS) || 0;
-    const turn = limit > 0 ? await this.env.DB.prepare(SQL.takeAiTurn).bind(day, limit).first<{ turns: number }>() : null;
-    if (!turn) {
-      steps.push({ service: "D1", label: "Today's AI turns are used up", detail: `${limit} a day, counted from 00:00 UTC` });
-      return rules("today's AI allowance is spent");
+    try {
+      if (!(await reserveTurn(this.env, budget, b.code, day))) {
+        countGuard(this.env, "ai_budget");
+        steps.push({ service: "D1", label: "No model turn available", detail: "Daily allowances reset at 00:00 UTC" });
+        return rules("a daily allowance was reached");
+      }
+    } catch {
+      countGuard(this.env, "ai_unavailable");
+      steps.push({ service: "D1", label: "Couldn't reserve a model turn" });
+      return rules("the allowance check was unavailable");
     }
-    steps.push({ service: "D1", label: "Took an AI turn from today's allowance", detail: `${turn.turns} of ${limit} used today` });
+    steps.push({ service: "D1", label: "Reserved one model turn", detail: "Checked the daily allowances before asking Workers AI" });
 
     const fleets = optionsFor(b.map, b.state, b.faction);
     const journal = this.sql<JournalEntry>`SELECT round, notes, message FROM journal WHERE round < ${b.round} ORDER BY round DESC LIMIT 2`.reverse();
@@ -138,10 +144,10 @@ export class Commander extends Agent<Env> {
       });
       log({ event: "ai_turn", code: b.code, faction: b.faction, round: b.round, model, tokensIn, tokensOut, neurons: Math.round(neurons), ms: Date.now() - started, replaced: reply.replaced.length });
       return { ...reply, source: "ai", reason: reply.replaced.length ? `replaced ${reply.replaced.length}` : "" };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      steps.push({ service: "Workers AI", label: "The model didn't answer", ms: Date.now() - started, detail: message.slice(0, 160) });
-      log({ event: "ai_turn_failed", code: b.code, faction: b.faction, round: b.round, model, message });
+    } catch {
+      countGuard(this.env, "ai_unavailable");
+      steps.push({ service: "Workers AI", label: "The model turn failed", ms: Date.now() - started });
+      log({ event: "ai_turn_failed", faction: b.faction, round: b.round });
       return rules("the model call failed");
     }
   }

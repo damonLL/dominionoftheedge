@@ -21,6 +21,7 @@ const commander = z.string().max(40);
 export const createMatchSchema = z
   .object({
     mode: z.enum(["local", "online"]),
+    turnstile: z.string().min(1).max(2048).optional(),
     factions: z.array(factionId).min(2).max(4),
     maxRounds: z.int().min(2).max(50).optional(),
     commanders: z.partialRecord(factionId, commander).default({}),

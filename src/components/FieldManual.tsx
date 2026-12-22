@@ -39,11 +39,9 @@ export function FieldManual({ initial, onClose }: { initial: number; onClose: ()
         <header className="manual__head">
           <div>
             <div className="eyebrow">Field manual</div>
-            <h2 id="manual-title" className="modal__title">Six chapters, one game</h2>
+            <h2 id="manual-title" className="modal__title">Seven chapters, one game</h2>
             <p className="manual__intro">
               Each chapter adds Cloudflare services to this same game. {BUILT} built and playable now.
-              The later chapters are still being built, and their briefings describe what each service will do when it
-              arrives.
             </p>
           </div>
           <button className="btn btn--ghost btn--small manual__close" onClick={onClose}>

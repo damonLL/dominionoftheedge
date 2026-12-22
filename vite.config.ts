@@ -39,6 +39,7 @@ export default defineConfig(({ command, mode }) => {
   for (const [binding, value] of [
     ["API_LIMIT", env.DOE_RATE_LIMIT_API],
     ["MAIL_LIMIT", env.DOE_RATE_LIMIT_MAIL],
+    ["CREATE_CHECK", env.DOE_CREATE_CHECK],
   ] as const) {
     const n = Number(value);
     if (command === "build" && value && Number.isInteger(n) && n > 0) limits[binding] = n;

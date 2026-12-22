@@ -17,6 +17,7 @@ export interface Fixture {
 }
 
 export interface Tournament extends TournamentRules {
+  cancelled: boolean;
   id: string;
   name: string;
   entrants: string[];
@@ -31,6 +32,6 @@ export interface TournamentResponse {
 }
 
 export interface TournamentList {
-  tournaments: { id: string; name: string; size: number; entered: number; champion: number | null }[];
+  tournaments: { id: string; name: string; size: number; entered: number; champion: number | null; cancelled: number }[];
   trace: ServerTrace;
 }

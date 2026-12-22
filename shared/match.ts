@@ -31,6 +31,7 @@ export interface SeatView {
   ai: boolean;
   /** Chapter 4: the commander missed two deadlines in a row, so an AI commander gives their orders until they come back. */
   standIn: boolean;
+  lastPlanner?: "ai" | "rules";
 }
 
 /** Chapter 4: one message on the match's comms channel. Every seat sees every message. */
@@ -45,6 +46,7 @@ export interface CommsMessage {
 
 /** What one connection sees. Never includes another seat's sealed orders. */
 export interface MatchView {
+  expiresAt?: number | null;
   tournamentId?: string;
   code: string;
   mode: MatchMode;
@@ -87,6 +89,7 @@ export interface LobbyView {
 }
 
 export interface CreateMatchRequest {
+  turnstile?: string;
   mode: MatchMode;
   factions: FactionId[];
   maxRounds?: number;

@@ -6,7 +6,7 @@ A space strategy game for learning the Cloudflare developer platform. Two to fou
 
 Play it at [dominionoftheedge.dev](https://dominionoftheedge.dev). The source is at [github.com/damonll/dominionoftheedge](https://github.com/damonll/dominionoftheedge).
 
-The project is written in chapters, and each one adds services to the same game. The final chapter, [Tournaments](docs/05-tournaments.md), adds Workflows, Analytics Engine and Access. Start with the [field manual](docs/README.md). Finished chapters are tagged in git, starting with `chapter-2`.
+The project is written in chapters, and each one adds to the same game. [Defending the Edge](docs/06-defending-the-edge.md) adds fair-use controls and a private daily cost report to the game and its [tournaments](docs/05-tournaments.md). Start with the [field manual](docs/README.md). Finished chapters are tagged in git, starting with `chapter-2`.
 
 ## Run it locally
 
@@ -54,7 +54,7 @@ Everything the game uses is available on the Workers Free plan, with one excepti
 7. Optional, for turn reports by email: set `DOE_EMAIL_DOMAIN` in `.env` to a domain on the same account, onboard it to Email Sending, enable Email Routing and turn on subaddressing. [Chapter 3](docs/03-play-by-mail.md#deploy-your-own-copy) has the steps. You can also set your own rate limits in `DOE_RATE_LIMIT_API` and `DOE_RATE_LIMIT_MAIL`.
 8. Optional, for AI commanders: set `DOE_AI_DAILY_TURNS` in `.env` to cap the model calls per day, and `DOE_AI_GATEWAY` to an AI Gateway you created with a rate limit. The defaults stay inside Workers AI's free daily allowance. [Chapter 4](docs/04-ai-commanders.md#deploy-your-own-copy) has the details.
 9. For tournaments, protect `/api/organiser` with Access and set `DOE_ACCESS_ISSUER` and `DOE_ACCESS_AUD` in `.env`. The page stays closed without both. [Chapter 5](docs/05-tournaments.md#deploy-your-own-copy) covers the policy and the order of the upgrade.
-10. From then on, deploy with `npm run deploy`, and run `npm run db:migrate` when a chapter adds a migration.
+10. When upgrading from Chapter 5, run `npm run db:migrate` before `npm run deploy`. [Chapter 6](docs/06-defending-the-edge.md) explains the new reservations, optional checks and dashboard.
 
 To see the logs, open your Worker in the dashboard and go to **Observability**, or stream them with `npx wrangler tail`.
 
@@ -93,6 +93,9 @@ Before you commit, run `npm run check:public`. It scans every file that would be
 | `node scripts/smoke-mail.mjs <url>` | Check deadlines, email, the queue, replays and rate limits. Locally it plays a two-round match by email and takes about two minutes. Against a deployed copy it only makes requests that change nothing. |
 | `node scripts/smoke-ai.mjs <url> [rounds] [ai seats]` | Play a local match against AI commanders over real WebSockets and print what each AI turn cost. It uses real Workers AI turns. |
 | `node scripts/smoke-tournaments.mjs <url>` | Play a four-seat tournament on localhost. On a deployed site, check the public register and organiser sign-in without writing data. |
+| `node scripts/smoke-defence.mjs <url>` | On localhost, create a guest lobby and check its expiry and connection. On a deployed site, check response headers and the private dashboard. |
+| `npm run costs` | Read the deployed game's usage and generate `.wrangler/daily-costs.html`. Requires a Wrangler login and account settings. |
+| `npm run costs -- --sync` | Also refresh the seven-day view at `/api/organiser?view=costs` using aggregate readings in D1. |
 | `node scripts/ws.mjs <url> <code> <token> '<json>' [--wait <seconds>]` | Send messages over a match's WebSocket and print the replies. `--wait` keeps listening for messages the match pushes later. Used in the exercises for [Chapter 1](docs/01-online-matches.md#exercise-try-the-chapter-0-cheat-again), [Chapter 2](docs/02-players-and-data.md#exercise-follow-your-data), [Chapter 3](docs/03-play-by-mail.md#exercise-a-round-by-email) and [Chapter 4](docs/04-ai-commanders.md#exercise-a-match-against-the-broker). |
 
 ## How the code is laid out

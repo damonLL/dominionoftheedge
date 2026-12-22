@@ -36,7 +36,12 @@ export function Hud(props: {
     return s.locked ? { icon: "✓", text: "sealed" } : s.connected ? { icon: "●", text: "online" } : { icon: "○", text: "away" };
   };
   const ranked = (f: FactionId) => Boolean(seatOf(f)?.ranked);
-  const aiBadge = (f: FactionId) => (seatOf(f)?.ai ? "AI" : seatOf(f)?.standIn ? "AI stand-in" : null);
+  const aiBadge = (f: FactionId) => {
+    const seat = seatOf(f);
+    if (!seat?.ai && !seat?.standIn) return null;
+    const source = seat.lastPlanner === "rules" ? "Rules" : seat.lastPlanner === "ai" ? "Workers AI" : "AI";
+    return seat.standIn ? `${source} stand-in` : source;
+  };
   const counts = supplyCounts(game);
   const palette = usePalette();
 
@@ -92,7 +97,7 @@ export function Hud(props: {
                       <span
                         className="ai-badge standing__rec"
                         aria-hidden="true"
-                        title={seatOf(f)?.ai ? "An AI commander holds this seat" : "Its commander missed two deadlines, so an AI commander gives its orders until they come back"}
+                        title={seatOf(f)?.lastPlanner ? `Latest orders: ${aiBadge(f)}` : "An AI commander is planning"}
                       >
                         {aiBadge(f)}
                       </span>

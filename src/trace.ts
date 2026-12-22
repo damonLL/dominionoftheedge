@@ -26,7 +26,16 @@ let nextId = 1;
 const listeners = new Set<() => void>();
 
 export function recordTrace(entry: Omit<TraceEntry, "id" | "at">): void {
-  entries = [{ ...entry, id: nextId++, at: Date.now() }, ...entries].slice(0, 40);
+  // Keep credentials and addresses out of the inspector's payload history.
+  const scrub = (payload: unknown) => {
+    if (!payload || typeof payload !== "object") return payload;
+    const safe = { ...payload } as Record<string, unknown>;
+    for (const key of ["token", "turnstile", "email", "address"]) {
+      if (safe[key] != null) safe[key] = "(hidden)";
+    }
+    return safe;
+  };
+  entries = [{ ...entry, sent: scrub(entry.sent), received: scrub(entry.received), id: nextId++, at: Date.now() }, ...entries].slice(0, 40);
   for (const listener of listeners) listener();
 }
 

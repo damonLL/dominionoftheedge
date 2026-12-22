@@ -143,7 +143,7 @@ export function formatPayload(value: unknown): string {
 
 function trim(value: unknown, depth: number, key?: string): unknown {
   if (key === "token" && typeof value === "string") return "(hidden: only a hash is stored)";
-  if (key === "turnstile" && typeof value === "string") return `(Turnstile token, ${value.length} characters, single use)`;
+  if (key === "turnstile" && typeof value === "string") return "(hidden: Turnstile check)";
   if (typeof value === "string") return value.length > 90 ? `${value.slice(0, 87)}…` : value;
   if (Array.isArray(value)) {
     if (depth >= 4) return `[ ${value.length} items ]`;

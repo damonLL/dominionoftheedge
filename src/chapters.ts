@@ -215,7 +215,7 @@ export const CHAPTERS: Chapter[] = [
   {
     n: 5,
     title: "Tournaments",
-    status: "current",
+    status: "done",
     patch: "patch-05-citadel",
     summary: "Four or eight commanders play head to head. Win your match to advance. If you draw, the earlier entrant goes through.",
     tryIt: "Open Tournaments and pick a bracket. Enter with your callsign or follow the results. When the last seat fills, open the Signal log to see how the matches start. Each resolved round also shows the orders sent to Analytics Engine.",
@@ -240,6 +240,21 @@ export const CHAPTERS: Chapter[] = [
         href: "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/",
       },
     ],
+  },
+  {
+    n: 6,
+    title: "Defending the Edge",
+    status: "current",
+    patch: "patch-06-watch",
+    summary: "A busy player can start another game after a quick check. If the model budget runs out, a rules commander takes over so the match keeps going.",
+    services: [
+      { name: "WAF", what: "Rules that filter requests before they reach the game.", role: "The guide covers optional zone rules for browser traffic. The game handles checks on its API itself.", href: "https://developers.cloudflare.com/waf/custom-rules/" },
+      { name: "Turnstile", what: "A browser check verified by the Worker.", role: "After several starts in quick succession, the setup page asks for a check without losing your choices.", href: "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/" },
+      { name: "Rate Limiting", what: "Approximate counters at the Cloudflare location serving a request.", role: "The Worker checks match starts and reconnections. D1 keeps the daily model budgets and each match counts messages on its sockets.", href: "https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/" },
+      { name: "Workers Logs", what: "Searchable events from the Worker.", role: "Operators can look for expired games and failed turns. Analytics Engine counts the checks, and the private cost page shows daily estimates.", href: "https://developers.cloudflare.com/workers/observability/logs/workers-logs/" },
+    ],
+    tryIt: "Start a match against one AI commander. In the Signal log, open POST /api/matches, the connection and the AI turn. Look for the rate check, the alarm and the D1 reservation. The badge on the map tells you who last chose the orders.",
+    files: ["worker/defence.ts", "worker/match.ts", "worker/commander.ts", "worker/costs.ts", "scripts/costs.mjs", "public/_headers"],
   },
 ];
 

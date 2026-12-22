@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "./About";
 import { FACTIONS, FACTION_IDS, type FactionId } from "../../engine";
 import { usePalette } from "../prefs";
 import { Emblem } from "./Emblem";
 import { FactionMark } from "./FactionMark";
 import { deadlineLength } from "./Deadline";
+import { MatchCheckRequired } from "../api";
+import { useTurnstile } from "../turnstile";
 
 export type PlayMode = "online" | "hotseat" | "sandbox";
 
 export interface SetupResult {
+  turnstile?: string;
   factions: FactionId[];
   commanders: Partial<Record<FactionId, string>>;
   maxRounds: number;
@@ -48,6 +51,7 @@ const DEFAULT_NAMES: Record<FactionId, string> = {
 };
 
 export function SetupScreen(props: {
+  siteKey: string | null;
   /** Chapter 2: the signed-in player's callsign, used as their commander name. */
   callsign: string | null;
   onLaunch: (r: SetupResult) => Promise<void>;
@@ -67,6 +71,12 @@ export function SetupScreen(props: {
     sandbox: { solar: "you", cobalt: "off", viridian: "off", ultraviolet: "you" },
   });
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const check = useTurnstile(checking ? props.siteKey ?? "" : "", "match");
+  const checkPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (checking) checkPanel.current?.scrollIntoView({ block: "center" });
+  }, [checking]);
   const [error, setError] = useState<string | null>(null);
   const online = mode === "online";
   const roster = rosters[mode];
@@ -100,9 +110,11 @@ export function SetupScreen(props: {
     setBusy(true);
     setError(null);
     try {
-      await props.onLaunch({ factions, commanders, maxRounds, mode, creatorFaction: mine, deadlineMinutes: online ? deadline : null, ai });
+      await props.onLaunch({ factions, commanders, maxRounds, mode, creatorFaction: mine, deadlineMinutes: online ? deadline : null, ai, turnstile: check.token ?? undefined });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (checking) check.reset();
+      if (err instanceof MatchCheckRequired && props.siteKey) setChecking(true);
+      else setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
     }
   };
@@ -200,6 +212,12 @@ export function SetupScreen(props: {
           {online && deadline !== null && <p className="setup__mode-note">Fleets without orders hold at the deadline. Add a confirmed email address to play by mail.</p>}
         </div>
 
+        {checking && <div className="setup__check" ref={checkPanel}>
+          <p role="status">{check.token ? "Check complete. Start your match below." : "Several matches started recently. Complete this check or wait a minute and try again."}</p>
+          <div ref={check.box} />
+          {check.error && <p className="setup__error" role="alert">{check.error}</p>}
+          {!check.token && <button className="btn btn--ghost btn--small" onClick={() => setChecking(false)}>Try later</button>}
+        </div>}
         {error && <p className="setup__error" role="alert">{error}</p>}
         <div className="setup__launch">
           <div role="status">
@@ -214,7 +232,7 @@ export function SetupScreen(props: {
               </p>
             </>}
           </div>
-          <button className="btn btn--primary btn--large" onClick={launch} disabled={busy || !!problem}>
+          <button className="btn btn--primary btn--large" onClick={launch} disabled={busy || !!problem || (checking && !check.token)}>
             {busy ? "Creating match..." : problem ? "Start match" : invites ? "Create match and get code" :
               online ? `Start against ${ai.length} AI ${ai.length === 1 ? "commander" : "commanders"}` :
               mode === "hotseat" ? "Start pass and play" : "Start sandbox"}

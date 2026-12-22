@@ -52,7 +52,7 @@ Creating a match or joining one returns a seat token: 32 random bytes, encoded a
 
 In an online match each commander has their own token. In pass and play and sandbox there's one token that controls every faction, because one device is giving all the orders.
 
-The token travels in the WebSocket URL (`/socket?token=...`) because browsers can't set headers on a WebSocket request. A query string can end up in logs, so treat it the way you'd treat a session cookie.
+Chapter 1 sent the seat token in the WebSocket URL. [Chapter 6](06-defending-the-edge.md) moves it into the handshake so it stays out of URLs. Keep it private like a session cookie.
 
 ## WebSockets that can hibernate
 

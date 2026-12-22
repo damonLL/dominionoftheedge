@@ -39,7 +39,8 @@ import { receiveOrders } from "./inbox";
 import { withinApiLimit } from "./limits";
 import { deliverMail, type MailMessage } from "./mail";
 import { SQL } from "./sql";
-import { newCode } from "./crypto";
+import { newCode, randomToken, sha256 } from "./crypto";
+import { countGuard, GUEST_COOKIE, reserveLobby, sameOrigin, socketToken } from "./defence";
 import { publicBracket, readBracket } from "./tournaments";
 import { organiser } from "./organiser";
 import type { TournamentList, TournamentResponse } from "../shared/tournament";
@@ -56,6 +57,15 @@ const app = new Hono<AppEnv>().basePath("/api");
 
 // A Tracer per request, recording which services handled it.
 app.use("*", async (c, next) => {
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  c.header("Cache-Control", "private, no-store");
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !sameOrigin(c.req.raw)) {
+    return c.json({ error: "Submit changes from the game site." }, 403);
+  }
   const trace = new Tracer(c.req.raw);
   trace.step("Worker", `${c.req.method} ${c.req.path}`, "routed by Hono");
   c.set("trace", trace);
@@ -69,6 +79,7 @@ app.use("*", async (c, next) => {
   if (c.req.method === "GET" || c.req.method === "HEAD") return next();
   const ip = c.req.header("CF-Connecting-IP") ?? "local";
   if (!(await withinApiLimit(c.env, ip, c.req.method, c.req.path, c.get("trace")))) {
+    countGuard(c.env, "api_busy");
     c.header("Retry-After", "60");
     return c.json({ error: "Too many requests from your address. Wait a minute and try again." }, 429);
   }
@@ -85,6 +96,12 @@ app.use(
   }),
 );
 
+// Count reports without parsing, logging or retaining the document and blocked URLs.
+app.post("/policy-report", (c) => {
+  if (c.req.header("Content-Type")?.startsWith("application/csp-report")) countGuard(c.env, "policy_report");
+  return c.body(null, 204);
+});
+
 // #region snippet:worker-map
 app.get("/map", async (c) => {
   const trace = c.get("trace");
@@ -95,30 +112,77 @@ app.get("/map", async (c) => {
 });
 // #endregion
 
+// #region snippet:worker-check
+// The ordinary API limit still applies. Only a burst of starts needs a widget.
+async function checkStart(c: Context<AppEnv>, token?: string) {
+  const ip = c.req.header("CF-Connecting-IP") ?? null;
+  const trace = c.get("trace");
+  const allowed = await c.env.CREATE_CHECK.limit({ key: ip ?? "local" });
+  trace.step("Rate limit", "Checked recent match starts", allowed.success ? "no extra check needed" : "additional check required");
+  if (allowed.success) return;
+  if (!c.env.TURNSTILE_SITE_KEY || !c.env.TURNSTILE_SECRET_KEY) {
+    throw new HTTPException(429, { message: "Wait a minute before starting another match." });
+  }
+  if (!token) {
+    countGuard(c.env, "check_needed");
+    return c.json({ error: "Complete the check to start another match.", check: "match", trace: trace.finish() }, 403);
+  }
+  try {
+    await verifyTurnstile(c.env, token, ip, new URL(c.req.url).hostname, "match");
+    trace.step("Turnstile", "Verified the match form");
+    countGuard(c.env, "check_passed");
+  } catch (err) {
+    countGuard(c.env, "check_failed");
+    if (err instanceof SignUpError) throw new HTTPException(err.status, { message: err.message });
+    throw err;
+  }
+}
+// #endregion
+
 // #region snippet:worker-create
 // Create a match: pick a fresh code and ask that code's Durable Object to set it up.
 app.post("/matches", async (c) => {
   const trace = c.get("trace");
-  const body = await parseBody(c.req.raw, createMatchSchema);
+  const { turnstile, ...body } = await parseBody(c.req.raw, createMatchSchema);
+  const check = await checkStart(c, turnstile);
+  if (check) return check;
   trace.step("Worker", "Validated request with zod", `${body.mode} match, ${body.factions.length} factions`);
   const player = await playerForSession(c.env, getCookie(c, SESSION_COOKIE), trace);
   // The match keeps this copy of the map, so publishing a new version later can't change it mid-game.
   const map = await loadMap(c.env, DEFAULT_MAP, trace);
 
+  let guest = getCookie(c, GUEST_COOKIE);
+  if (!player && (!guest || !/^[\w-]{43}$/.test(guest))) {
+    guest = randomToken();
+    setCookie(c, GUEST_COOKIE, guest, { httpOnly: true, secure: true, sameSite: "Lax", path: "/api/matches", maxAge: 86400 });
+  }
+  const owner = await sha256(player ? `player:${player.id}` : `guest:${guest}`);
+  const needsLobby = body.mode === "online" && body.factions.length > 1 + new Set(body.ai).size;
+  const ticket = needsLobby ? await trace.timeAsync("D1", "Reserved space for a waiting lobby", () => reserveLobby(c.env.DB, owner, Date.now())) : null;
+  if (needsLobby && !ticket) {
+    countGuard(c.env, "lobbies_full");
+    throw new HTTPException(429, { message: "Your waiting lobbies are full. Finish filling a lobby or play against AI instead." });
+  }
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = newCode();
     // getByName always reaches the same object for the same name, from anywhere in the world.
     const stub = c.env.MATCH.getByName(code);
     const origin = new URL(c.req.url).origin;
-    const res = await trace.timeAsync("Durable Object", `Called match ${code}`, async () => await stub.create(body, code, map, player, origin), (r) =>
+    const res = await trace.timeAsync("Durable Object", `Called match ${code}`, async () => await stub.create(body, code, map, player, origin, { owner, guest: !player }, ticket), (r) =>
       r.ok ? "RPC: create()" : r.error,
     );
     if (res.ok) {
       trace.add(res.steps);
+      countGuard(c.env, "match_created");
+      trace.step("Analytics Engine", "Counted a match start", "no identity or match code in the counter");
       return c.json({ code, token: res.token, view: res.view, trace: trace.finish() } satisfies CreateMatchResponse);
     }
-    if (res.status !== 409) return fail(c, res);
+    if (res.status !== 409) {
+      if (ticket) await c.env.DB.prepare(SQL.releaseLobby).bind(ticket).run();
+      return fail(c, res);
+    }
   }
+  if (ticket) await c.env.DB.prepare(SQL.releaseLobby).bind(ticket).run();
   throw new HTTPException(503, { message: "Couldn't find a free match code; try again" });
 });
 // #endregion
@@ -159,7 +223,13 @@ app.get("/matches/:code/socket", async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
     throw new HTTPException(426, { message: "This endpoint expects a WebSocket upgrade" });
   }
-  if (!c.req.query("token")) throw new HTTPException(401, { message: "A seat token is required" });
+  if (!sameOrigin(c.req.raw)) throw new HTTPException(403, { message: "Connect from the game site" });
+  if (!socketToken(c.req.raw)) throw new HTTPException(401, { message: "A seat token is required" });
+  const ip = c.req.header("CF-Connecting-IP") ?? "local";
+  if (!(await c.env.API_LIMIT.limit({ key: `socket:${ip}` })).success) {
+    countGuard(c.env, "socket_busy");
+    return c.json({ error: "Wait a minute before reconnecting." }, 429);
+  }
   return c.env.MATCH.getByName(code).fetch(c.req.raw);
 });
 // #endregion
@@ -367,6 +437,7 @@ app.on(["GET", "POST"], "/tournaments/:id", async (c) => {
   const data = await trace.timeAsync("D1", "Read the bracket", () => readBracket(c.env, id));
   if (!data) throw new HTTPException(404, { message: "Tournament not found" });
   const tournament = publicBracket(data, player?.id);
+  if (entering && tournament.cancelled) throw new HTTPException(409, { message: "The organiser cancelled registration." });
   if (entering && !tournament.yourSeed) throw new HTTPException(409, { message: "The field is full" });
   if (entering && tournament.entrants.length === tournament.size && !tournament.games.length) {
     const { errors } = await trace.timeAsync("Workflows", "Started the bracket", () =>
@@ -383,7 +454,7 @@ app.notFound((c) => c.json({ error: `No API route for ${c.req.method} ${c.req.pa
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
-  log({ event: "unhandled_error", message: err.message, stack: err.stack });
+  log({ event: "unhandled_error", method: c.req.method, ray: c.req.header("cf-ray") });
   return c.json({ error: "Something went wrong on the server" }, 500);
 });
 
