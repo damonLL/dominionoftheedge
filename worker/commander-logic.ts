@@ -124,7 +124,7 @@ export function replySchema(fleets: FleetOptions[]) {
       },
       message: {
         type: "string",
-        description: `One short message to the other commanders, in character, at most ${MESSAGE_MAX_LENGTH} characters. Answer what they wrote since your last message, if anything, then offer a deal or make a threat.`,
+        description: `One short message to the other commanders, in character, at most ${MESSAGE_MAX_LENGTH} characters. Answer anyone you haven't answered yet, then offer a deal or make a threat.`,
       },
     },
     required: ["notes", "orders", "message"],
@@ -219,9 +219,13 @@ export function buildPrompt(b: Briefing, journal: JournalEntry[], fleets: FleetO
   const events = b.last ? b.last.events.map((e) => describeEvent(map, e)).filter(Boolean) : [];
   const recent = b.comms.slice(-COMMS_READ);
   const comms = recent.map((c) => `[round ${c.round}] ${FACTIONS[c.faction].short}${c.faction === b.faction ? " (you)" : ""}: ${quoted(c.text)}`);
-  // Who wrote since this commander last spoke, so its message answers them instead of starting over.
+  // Who this commander hasn't answered, so its message answers them instead of starting over.
+  // It was briefed as its last round began, so it hadn't seen anything else from that round,
+  // even messages posted before its own while the model was still thinking.
   const lastOwn = recent.findLastIndex((c) => c.faction === b.faction);
-  const writers = [...new Set(recent.slice(lastOwn + 1).filter((c) => c.faction !== b.faction).map((c) => FACTIONS[c.faction].short))];
+  const own = recent[lastOwn];
+  const unanswered = recent.filter((c, i) => c.faction !== b.faction && (i > lastOwn || (own?.ai && c.round === own.round)));
+  const writers = [...new Set(unanswered.map((c) => FACTIONS[c.faction].short))];
   const notes = journal.slice(-2).filter((j) => j.notes);
 
   const players = [...b.others.map((o) => `${quoted(o.commander)} (${FACTIONS[o.faction].short})`), `${quoted(b.commander)} (${me.short}, you)`];
@@ -240,7 +244,7 @@ export function buildPrompt(b: Briefing, journal: JournalEntry[], fleets: FleetO
     "<comms>",
     ...(comms.length ? comms : ["(no messages yet)"]),
     "</comms>",
-    writers.length ? `New since your last message, from ${writers.join(", ")}. Answer them in your message, in character.` : "Nobody has written since your last message.",
+    writers.length ? `Not answered yet, from ${writers.join(", ")}. Answer them in your message, in character.` : "Nobody is waiting for an answer from you.",
     "",
     "Your fleets and their legal orders:",
     ...fleets.map((f) => `${f.key}: ${f.options.map((o) => o.label).join(" | ")}`),
