@@ -97,9 +97,11 @@ export function ReportPanel(props: { map: StarMap; report: RoundReport; cause: R
           );
         })}
       </ul>
-      <button className="btn btn--primary btn--wide" onClick={onNext}>
-        {finished ? "See the result" : `Begin round ${String(report.round + 1).padStart(2, "0")}`}
-      </button>
+      <footer className="panel__action">
+        <button className="btn btn--primary btn--wide" onClick={onNext}>
+          {finished ? "See the result" : `Begin round ${String(report.round + 1).padStart(2, "0")}`}
+        </button>
+      </footer>
     </div>
   );
 }

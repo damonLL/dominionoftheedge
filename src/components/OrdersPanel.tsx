@@ -115,7 +115,7 @@ export function OrdersPanel(props: {
 
       <MapKey factions={game.factions} />
 
-      <footer className="orders__foot">
+      <footer className="panel__action">
         {unordered > 0 && (
           <p className="orders__note">
             {unordered} {unordered === 1 ? "fleet has" : "fleets have"} no orders and will hold.

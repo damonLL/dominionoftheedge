@@ -1027,6 +1027,26 @@ kbd {
   scrollbar-color: var(--line) transparent;
 }
 
+/* These panels scroll, and corner brackets made from ::before and ::after would scroll away
+   with the text. Backgrounds stay with the panel, so the brackets are drawn there instead. */
+.game__left::before,
+.game__left::after,
+.game__right::before,
+.game__right::after {
+  content: none;
+}
+
+.game__left,
+.game__right {
+  --bracket: linear-gradient(var(--amber), var(--amber)) no-repeat border-box;
+  --brackets:
+    var(--bracket) 0 0 / 16px 2px,
+    var(--bracket) 0 0 / 2px 16px,
+    var(--bracket) 100% 100% / 16px 2px,
+    var(--bracket) 100% 100% / 2px 16px;
+  background: var(--brackets), linear-gradient(180deg, var(--panel-hi), var(--panel));
+}
+
 .game__map {
   position: relative;
   min-height: 0;
@@ -1882,7 +1902,18 @@ kbd {
   color: var(--cream-faint);
 }
 
-.orders__foot {
+/* The button that moves the game on. It stays at the bottom of the panel while a long
+   report or the map key scrolls behind it, so it's always on screen. */
+.panel__action {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: auto -18px -18px;
+  padding: 14px 18px 18px;
+  background: linear-gradient(180deg, transparent, rgb(10, 15, 30) 12px);
+}
+
+.orders .panel__action {
   margin-top: 0;
 }
 
@@ -1944,10 +1975,6 @@ kbd {
 
 .report__line--good {
   background: color-mix(in srgb, var(--c) 8%, transparent);
-}
-
-.report .btn {
-  margin-top: auto;
 }
 
 /* ==========================================================================
@@ -3956,6 +3983,15 @@ kbd {
   backdrop-filter: none;
 }
 
+:root[data-contrast="high"] .game__left,
+:root[data-contrast="high"] .game__right {
+  background: var(--brackets), #070b16;
+}
+
+:root[data-contrast="high"] .panel__action {
+  background: linear-gradient(180deg, transparent, #070b16 12px);
+}
+
 :root[data-contrast="high"] .lane line {
   stroke: rgba(239, 228, 207, 0.5);
   stroke-width: 2;
@@ -4565,6 +4601,11 @@ kbd {
 
   .game__map {
     order: -1;
+  }
+
+  /* The page scrolls here, not the panel, so let the pinned button follow the page. */
+  .game__left {
+    overflow: visible;
   }
 
   .holotable__frame {
